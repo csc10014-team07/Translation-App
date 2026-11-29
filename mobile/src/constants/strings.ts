@@ -150,6 +150,9 @@ export const strings = {
     tooLong: 'Bạn nói quá dài, hãy nói ngắn hơn.',
     /** Lỗi mất kết nối WebSocket trong chế độ nghe trực tiếp. */
     networkError: 'Mất kết nối. Hãy thử lại.',
+    /** Micro mở nhưng native AudioRecord không trả về mẫu âm thanh nào. */
+    micNoAudio:
+      'Không nhận được âm thanh từ micro. Hãy kiểm tra quyền micro rồi thử lại.',
     /**
      * Thông báo khi nguồn hiện tại không nhập được bằng giọng nói. Danh sách
      * ngôn ngữ ASR lấy trực tiếp từ catalog (`supportsVoiceInput`).

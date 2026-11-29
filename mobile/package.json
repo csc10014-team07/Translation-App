@@ -7,7 +7,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@expo-google-fonts/be-vietnam-pro": "^0.4.1",
@@ -25,6 +26,7 @@
     "expo-file-system": "~17.0.1",
     "expo-font": "~12.0.10",
     "expo-image-picker": "~15.1.0",
+    "expo-keep-awake": "~13.0.2",
     "expo-status-bar": "~1.12.1",
     "react": "18.2.0",
     "react-native": "0.74.5",
@@ -37,6 +39,7 @@
   "devDependencies": {
     "@babel/core": "^7.24.0",
     "@types/react": "~18.2.45",
+    "patch-package": "^8.0.1",
     "typescript": "~5.3.3"
   }
 }

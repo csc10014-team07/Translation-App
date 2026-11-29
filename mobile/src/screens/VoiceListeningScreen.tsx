@@ -17,6 +17,10 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  activateKeepAwakeAsync,
+  deactivateKeepAwake,
+} from 'expo-keep-awake';
 import type { VoiceListeningScreenProps } from '../navigation/types';
 import { useTheme } from '../theme/ThemeProvider';
 import ThemedText from '../theme/ThemedText';
@@ -49,6 +53,7 @@ export default function VoiceListeningScreen({
     message,
     limitHint,
     liveSupported,
+    diagnostic,
     start,
     stopManual,
     cancel,
@@ -57,6 +62,19 @@ export default function VoiceListeningScreen({
   // ── Cuộn xuống cuối mỗi khi có chữ mới ──────────────────────────────────
   const scrollRef = useRef<ScrollView>(null);
   const hasText = confirmedText.length > 0 || interimText.length > 0;
+
+  // ── Giữ màn hình sáng trong lúc đang nghe ───────────────────────────────
+  useEffect(() => {
+    const tag = 'voice-listening';
+    if (phase === 'listening') {
+      void activateKeepAwakeAsync(tag).catch(() => undefined);
+    } else {
+      void deactivateKeepAwake(tag).catch(() => undefined);
+    }
+    return () => {
+      void deactivateKeepAwake(tag).catch(() => undefined);
+    };
+  }, [phase]);
 
   useEffect(() => {
     if (hasText) {
@@ -137,6 +155,19 @@ export default function VoiceListeningScreen({
         >
           {hintText}
         </ThemedText>
+
+        {/* ── CHẨN ĐOÁN TẠM (không có adb trên máy test) ── */}
+        {diagnostic !== null && (
+          <ThemedText
+            style={[
+              styles.diagnostic,
+              { color: colors.textSecondary, marginTop: vs(6) },
+            ]}
+            accessibilityLabel={`Chẩn đoán: ${diagnostic}`}
+          >
+            {diagnostic}
+          </ThemedText>
+        )}
 
         {/* ── CARD CHỨA CHỮ NHẬN DẠNG ── */}
         <View
@@ -302,6 +333,12 @@ const styles = StyleSheet.create({
   // ── Gợi ý ──
   hint: {
     fontSize: ms(16),
+    fontWeight: '400',
+  },
+
+  // ── Chẩn đoán tạm ──
+  diagnostic: {
+    fontSize: ms(11),
     fontWeight: '400',
   },
 

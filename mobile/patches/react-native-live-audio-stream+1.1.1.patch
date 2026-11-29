@@ -1,0 +1,251 @@
+diff --git a/node_modules/react-native-live-audio-stream/LICENSE b/node_modules/react-native-live-audio-stream/LICENSE
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/README.md b/node_modules/react-native-live-audio-stream/README.md
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/RNLiveAudioStream.podspec b/node_modules/react-native-live-audio-stream/RNLiveAudioStream.podspec
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/android/build.gradle b/node_modules/react-native-live-audio-stream/android/build.gradle
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/android/src/main/AndroidManifest.xml b/node_modules/react-native-live-audio-stream/android/src/main/AndroidManifest.xml
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/android/src/main/java/com/imxiqi/rnliveaudiostream/RNLiveAudioStreamModule.java b/node_modules/react-native-live-audio-stream/android/src/main/java/com/imxiqi/rnliveaudiostream/RNLiveAudioStreamModule.java
+old mode 100644
+new mode 100755
+index 20f454f..f053c55
+--- a/node_modules/react-native-live-audio-stream/android/src/main/java/com/imxiqi/rnliveaudiostream/RNLiveAudioStreamModule.java
++++ b/node_modules/react-native-live-audio-stream/android/src/main/java/com/imxiqi/rnliveaudiostream/RNLiveAudioStreamModule.java
+@@ -13,10 +13,14 @@ import com.facebook.react.bridge.ReactMethod;
+ import com.facebook.react.bridge.ReadableMap;
+ import com.facebook.react.modules.core.DeviceEventManagerModule;
+ 
+-import java.lang.Math;
++import java.util.Arrays;
+ 
+ public class RNLiveAudioStreamModule extends ReactContextBaseJavaModule {
+ 
++    private static final String TAG = "RNLiveAudioStream";
++    private static final int DEFAULT_BUFFER_SIZE = 3200;
++    private static final int THREAD_JOIN_TIMEOUT_MS = 500;
++
+     private final ReactApplicationContext reactContext;
+     private DeviceEventManagerModule.RCTDeviceEventEmitter eventEmitter;
+ 
+@@ -26,8 +30,9 @@ public class RNLiveAudioStreamModule extends ReactContextBaseJavaModule {
+     private int audioSource;
+ 
+     private AudioRecord recorder;
++    private Thread recordingThread;
+     private int bufferSize;
+-    private boolean isRecording;
++    private volatile boolean isRecording;
+ 
+     public RNLiveAudioStreamModule(ReactApplicationContext reactContext) {
+         super(reactContext);
+@@ -39,6 +44,40 @@ public class RNLiveAudioStreamModule extends ReactContextBaseJavaModule {
+         return "RNLiveAudioStream";
+     }
+ 
++    private void stopAndReleaseRecorder() {
++        isRecording = false;
++
++        AudioRecord current = recorder;
++        if (current != null) {
++            try {
++                if (current.getRecordingState() == AudioRecord.RECORDSTATE_RECORDING) {
++                    current.stop();
++                }
++            } catch (Exception e) {
++                Log.w(TAG, "recorder.stop failed", e);
++            }
++        }
++
++        Thread thread = recordingThread;
++        recordingThread = null;
++        if (thread != null) {
++            try {
++                thread.join(THREAD_JOIN_TIMEOUT_MS);
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            }
++        }
++
++        if (current != null) {
++            try {
++                current.release();
++            } catch (Exception e) {
++                Log.w(TAG, "recorder.release failed", e);
++            }
++        }
++        recorder = null;
++    }
++
+     @ReactMethod
+     public void init(ReadableMap options) {
+         sampleRateInHz = 44100;
+@@ -47,17 +86,13 @@ public class RNLiveAudioStreamModule extends ReactContextBaseJavaModule {
+         }
+ 
+         channelConfig = AudioFormat.CHANNEL_IN_MONO;
+-        if (options.hasKey("channels")) {
+-            if (options.getInt("channels") == 2) {
+-                channelConfig = AudioFormat.CHANNEL_IN_STEREO;
+-            }
++        if (options.hasKey("channels") && options.getInt("channels") == 2) {
++            channelConfig = AudioFormat.CHANNEL_IN_STEREO;
+         }
+ 
+         audioFormat = AudioFormat.ENCODING_PCM_16BIT;
+-        if (options.hasKey("bitsPerSample")) {
+-            if (options.getInt("bitsPerSample") == 8) {
+-                audioFormat = AudioFormat.ENCODING_PCM_8BIT;
+-            }
++        if (options.hasKey("bitsPerSample") && options.getInt("bitsPerSample") == 8) {
++            audioFormat = AudioFormat.ENCODING_PCM_8BIT;
+         }
+ 
+         audioSource = AudioSource.VOICE_RECOGNITION;
+@@ -65,53 +100,92 @@ public class RNLiveAudioStreamModule extends ReactContextBaseJavaModule {
+             audioSource = options.getInt("audioSource");
+         }
+ 
+-        isRecording = false;
+         eventEmitter = reactContext.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class);
+ 
+-        bufferSize = AudioRecord.getMinBufferSize(sampleRateInHz, channelConfig, audioFormat);
++        // A previous recorder must be fully released before opening a new one;
++        // otherwise the microphone stays busy and the next session gets silence.
++        stopAndReleaseRecorder();
+ 
++        int minBufferSize = AudioRecord.getMinBufferSize(sampleRateInHz, channelConfig, audioFormat);
++        bufferSize = minBufferSize > 0 ? minBufferSize : DEFAULT_BUFFER_SIZE;
+         if (options.hasKey("bufferSize")) {
+             bufferSize = Math.max(bufferSize, options.getInt("bufferSize"));
+         }
+ 
+-        int recordingBufferSize = bufferSize * 3;
+-        recorder = new AudioRecord(audioSource, sampleRateInHz, channelConfig, audioFormat, recordingBufferSize);
++        try {
++            recorder = new AudioRecord(
++                    audioSource, sampleRateInHz, channelConfig, audioFormat, bufferSize * 3);
++            if (recorder.getState() != AudioRecord.STATE_INITIALIZED) {
++                Log.e(TAG, "AudioRecord failed to initialize (source=" + audioSource
++                        + ", rate=" + sampleRateInHz + ")");
++                recorder.release();
++                recorder = null;
++            }
++        } catch (Exception e) {
++            Log.e(TAG, "AudioRecord constructor failed", e);
++            recorder = null;
++        }
+     }
+ 
+     @ReactMethod
+     public void start() {
+-        isRecording = true;
+-        recorder.startRecording();
++        if (isRecording) {
++            return;
++        }
++        if (recorder == null) {
++            Log.e(TAG, "start() called without an initialized recorder");
++            return;
++        }
++
++        try {
++            recorder.startRecording();
++        } catch (Exception e) {
++            Log.e(TAG, "recorder.startRecording failed", e);
++            return;
++        }
++
++        if (recorder.getRecordingState() != AudioRecord.RECORDSTATE_RECORDING) {
++            Log.e(TAG, "recorder is not recording after startRecording()");
++            return;
++        }
+ 
+-        Thread recordingThread = new Thread(new Runnable() {
++        isRecording = true;
++        recordingThread = new Thread(new Runnable() {
+             public void run() {
+-                try {
+-                    int bytesRead;
+-                    int count = 0;
+-                    String base64Data;
+-                    byte[] buffer = new byte[bufferSize];
++                int chunkCount = 0;
++                byte[] buffer = new byte[bufferSize];
+ 
++                try {
+                     while (isRecording) {
+-                        bytesRead = recorder.read(buffer, 0, buffer.length);
++                        AudioRecord active = recorder;
++                        if (active == null) {
++                            break;
++                        }
+ 
+-                        // skip first 2 buffers to eliminate "click sound"
+-                        if (bytesRead > 0 && ++count > 2) {
+-                            base64Data = Base64.encodeToString(buffer, Base64.NO_WRAP);
++                        int bytesRead = active.read(buffer, 0, buffer.length);
++                        if (bytesRead > 0 && ++chunkCount > 2) {
++                            String base64Data = Base64.encodeToString(
++                                    Arrays.copyOf(buffer, bytesRead), Base64.NO_WRAP);
+                             eventEmitter.emit("data", base64Data);
++                        } else if (bytesRead < 0) {
++                            Log.e(TAG, "recorder.read error: " + bytesRead);
++                            break;
+                         }
+                     }
+-                    recorder.stop();
+                 } catch (Exception e) {
+-                    e.printStackTrace();
++                    Log.e(TAG, "recording thread failed", e);
+                 }
+             }
+         });
+-
+         recordingThread.start();
+     }
+ 
+     @ReactMethod
+     public void stop(Promise promise) {
+-        isRecording = false;
++        stopAndReleaseRecorder();
++
++        if (promise != null) {
++            promise.resolve(null);
++        }
+     }
+ }
+diff --git a/node_modules/react-native-live-audio-stream/android/src/main/java/com/imxiqi/rnliveaudiostream/RNLiveAudioStreamPackage.java b/node_modules/react-native-live-audio-stream/android/src/main/java/com/imxiqi/rnliveaudiostream/RNLiveAudioStreamPackage.java
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/index.d.ts b/node_modules/react-native-live-audio-stream/index.d.ts
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/index.js b/node_modules/react-native-live-audio-stream/index.js
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.h b/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.h
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.m b/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.m
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/project.pbxproj b/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/project.pbxproj
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/project.xcworkspace/contents.xcworkspacedata b/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/project.xcworkspace/contents.xcworkspacedata
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist b/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
+old mode 100644
+new mode 100755
+diff --git a/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/xcshareddata/xcschemes/RNLiveAudioStream.xcscheme b/node_modules/react-native-live-audio-stream/ios/RNLiveAudioStream.xcodeproj/xcshareddata/xcschemes/RNLiveAudioStream.xcscheme
+old mode 100644
+new mode 100755

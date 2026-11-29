@@ -64,6 +64,8 @@ export interface UseVoiceSessionResult {
    */
   limitHint: string | null;
   liveSupported: boolean;
+  /** Temporary diagnostic text shown on the voice screen. */
+  diagnostic: string | null;
   /**
    * Bắt đầu nghe — xin quyền micro tại đây.
    * onDone sẽ được gọi khi phiên kết thúc tự động (hết giờ) và đã gọi
@@ -90,6 +92,8 @@ export function useVoiceSession(): UseVoiceSessionResult {
   const [message, setMessage] = useState<string | null>(null);
   const [limitHint, setLimitHint] = useState<string | null>(null);
   const [elapsedS, setElapsedS] = useState(0);
+  /** Temporary on-screen diagnostics (no adb available on the test phone). */
+  const [diagnostic, setDiagnostic] = useState<string | null>(null);
 
   // ── Refs (không re-render) ───────────────────────────────────────────────
   /** Tăng mỗi khi bắt đầu phiên mới; dùng để bỏ qua callback của phiên cũ. */
@@ -112,6 +116,8 @@ export function useVoiceSession(): UseVoiceSessionResult {
   const onDoneRef = useRef<(() => void) | null>(null);
   /** Cờ chống bấm trùng start() khi phase chưa kịp cập nhật. */
   const startingRef = useRef(false);
+  /** Phương thức thu hiện tại: live WS hoặc ghi file dự phòng. */
+  const captureModeRef = useRef<'live' | 'file'>('file');
 
   // ── Hook ghi âm file (Expo Go) ───────────────────────────────────────────
   const {
@@ -135,7 +141,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
     finalWaiterRef.current?.();
     finalWaiterRef.current = null;
     if (streamClientRef.current) {
-      streamClientRef.current.disconnect();
+      streamClientRef.current.disconnect('stop-capture');
       streamClientRef.current = null;
     }
     void cancelRecording();
@@ -165,7 +171,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
       setElapsedS(0);
 
       // 2. Thu kết quả cuối
-      if (liveSupported) {
+      if (captureModeRef.current === 'live') {
         // Live: gọi finish() rồi chờ asr_final cuối tối đa VOICE_FINAL_WAIT_MS
         const client = streamClientRef.current;
         const finalPromise = new Promise<void>((resolve) => {
@@ -189,7 +195,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
         finalWaiterRef.current = null;
 
         if (streamClientRef.current === client) {
-          client?.disconnect();
+          client?.disconnect('finalized');
           streamClientRef.current = null;
         }
       } else {
@@ -272,7 +278,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
         onDone(); // → navigation.goBack()
       }
     },
-    [liveSupported, stopRecording, stopTimer],
+    [stopRecording, stopTimer],
   );
 
   // ── Dừng & dọn toàn bộ (idempotent) ────────────────────────────────────
@@ -322,6 +328,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
     setInterimText('');
     setMessage(null);
     setLimitHint(null);
+    setDiagnostic(null);
     finalizingRef.current = false;
     warnedRef.current = false;
     startingRef.current = false;
@@ -351,7 +358,10 @@ export function useVoiceSession(): UseVoiceSessionResult {
           setConfirmedText(merged);
           interimRef.current = '';
           setInterimText('');
-          // Đánh thức người đang chờ asr_final cuối trong finalize()
+        },
+        onStopped: () => {
+          if (sessionIdRef.current !== sessionId) return;
+          // Server has drained the queue: every final transcript has arrived.
           finalWaiterRef.current?.();
           finalWaiterRef.current = null;
         },
@@ -361,43 +371,103 @@ export function useVoiceSession(): UseVoiceSessionResult {
         onError: (err) => {
           if (sessionIdRef.current !== sessionId) return;
           stopTimer();
+          stopLiveAudioCapture();
+          streamClientRef.current?.disconnect('ws-error');
+          streamClientRef.current = null;
+          setDiagnostic(`WS error: ${err ?? 'unknown'}`);
           // Map technical error to user-friendly message
           const msg =
             err?.includes('WebSocket') || err?.includes('network') || err?.includes('connection')
               ? strings.voice.networkError
-              : err;
+              : err || strings.error.generic;
           setMessage(msg);
           setPhase('idle');
         },
-        onClose: () => {
+        onClose: (info) => {
           if (sessionIdRef.current !== sessionId) return;
+          // Intentional closes are handled by the caller (cancel/finalize/error
+          // fallback). Only an unexpected close should reset the UI here.
+          if (info.intentional) return;
           stopTimer();
+          stopLiveAudioCapture();
+          streamClientRef.current = null;
+          setDiagnostic(
+            `WS đóng ngoài ý muốn code=${info.code} reason=${info.reason || '-'}`,
+          );
+          setMessage(strings.voice.networkError);
           setPhase('idle');
         },
       });
 
       streamClientRef.current = client;
 
+      setDiagnostic('Đang kết nối WS…');
       try {
         await client.connect();
         if (sessionIdRef.current !== sessionId) {
-          client.disconnect();
+          client.disconnect('session-stale');
           return;
         }
-        await startLiveAudioCapture((chunk) => {
-          if (sessionIdRef.current === sessionId) {
-            client.sendAudioChunk(chunk);
-          }
-        });
+        setDiagnostic('WS đã mở, đang mở micro…');
+        await startLiveAudioCapture(
+          (chunk) => {
+            if (sessionIdRef.current === sessionId) {
+              client.sendAudioChunk(chunk);
+            }
+          },
+          (msg) => {
+            if (sessionIdRef.current === sessionId) setDiagnostic(msg);
+          },
+        );
         if (sessionIdRef.current !== sessionId) return;
+        setDiagnostic('Micro đang gửi dữ liệu.');
+        captureModeRef.current = 'live';
         // Bắt đầu đếm giờ SAU khi capture đã mở thành công
         // (onDone sẽ được gán khi stopManual gọi; timer tự gọi finalize khi hết giờ)
         // Cần truyền onDone vào timer — dùng ref để tránh closure cũ
       } catch (e) {
         if (sessionIdRef.current !== sessionId) return;
         if (streamClientRef.current === client) streamClientRef.current = null;
-        client.disconnect();
+        client.disconnect('start-failed');
         stopTimer();
+        if (e instanceof Error && e.message === 'MIC_NO_DATA') {
+          // Live capture is unusable on this device. Fall back to expo-av file
+          // recording so the user still gets a transcript instead of a dead end.
+          setDiagnostic('Live mic không có dữ liệu, chuyển sang ghi file…');
+          try {
+            await startRecording();
+            if (sessionIdRef.current !== sessionId) {
+              void cancelRecording();
+              return;
+            }
+            captureModeRef.current = 'file';
+            setDiagnostic('Đang ghi file dự phòng…');
+            // Continue with the shared timer setup below.
+            startTsRef.current = Date.now();
+            warnedRef.current = false;
+            setElapsedS(0);
+            timerRef.current = setInterval(() => {
+              const elapsed = (Date.now() - startTsRef.current) / 1000;
+              setElapsedS(Math.floor(elapsed));
+              const remaining = maxS - elapsed;
+              if (!warnedRef.current && remaining <= VOICE_WARNING_REMAINING_S) {
+                warnedRef.current = true;
+                void AccessibilityInfo.announceForAccessibility(
+                  strings.voice.warningAnnounce,
+                );
+              }
+              if (elapsed >= maxS && !finalizingRef.current) {
+                const cb = onDoneRef.current;
+                if (cb) void finalize('limit', sessionId, cb);
+              }
+            }, TIMER_INTERVAL_MS);
+            return;
+          } catch {
+            setMessage(strings.voice.micNoAudio);
+            setPhase('idle');
+            return;
+          }
+        }
         // Phân loại lỗi kết nối vs lỗi khác
         const errMsg =
           e instanceof Error &&
@@ -413,6 +483,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
       }
     } else {
       // ── FILE: expo-av ghi âm ──────────────────────────────────────────
+      captureModeRef.current = 'file';
       try {
         await startRecording();
         if (sessionIdRef.current !== sessionId) {
@@ -483,6 +554,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
     onDoneRef.current = null;
     setPhase('idle');
     setLimitHint(null);
+    setDiagnostic(null);
   }, [stopAll]);
 
   // ── Dọn khi unmount ──────────────────────────────────────────────────────
@@ -496,7 +568,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
       finalWaiterRef.current = null;
       stopLiveAudioCapture();
       if (streamClientRef.current) {
-        streamClientRef.current.disconnect();
+        streamClientRef.current.disconnect('unmount');
         streamClientRef.current = null;
       }
       void cancelRecording();
@@ -504,10 +576,13 @@ export function useVoiceSession(): UseVoiceSessionResult {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Dọn khi app xuống nền ────────────────────────────────────────────────
+  // ── Dọn khi app thực sự xuống nền ────────────────────────────────────────
+  // Chỉ huỷ khi state === 'background'. Trước đây điều kiện state !== 'active'
+  // cũng khớp 'inactive' (hộp thoại quyền, kéo thanh thông báo trên Android),
+  // làm phiên nghe bị huỷ giữa chừng.
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') cancel();
+      if (state === 'background') cancel();
     });
     return () => sub.remove();
   }, [cancel]);
@@ -521,6 +596,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
     message,
     limitHint,
     liveSupported,
+    diagnostic,
     start,
     stopManual,
     cancel,

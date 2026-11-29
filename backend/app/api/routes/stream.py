@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import collections
+import contextlib
 import io
 import json
 import logging
@@ -36,6 +37,7 @@ _STOP = object()
 # 16kHz, 16-bit PCM: 2 bytes per sample.
 _BYTES_PER_SAMPLE: int = 2
 _SAMPLE_RATE: int = 16000
+_BYTES_PER_SECOND: int = _SAMPLE_RATE * _BYTES_PER_SAMPLE
 
 
 def _encode_audio_b64(audio_array: np.ndarray, sample_rate: int) -> str:
@@ -53,6 +55,12 @@ class VADSettings:
     silence_duration_s: float = 0.45
     min_speech_samples: int = 4800  # 300ms speech minimum
     stop_drain_timeout_s: float = 30.0
+    # Near-streaming: refresh the partial ASR transcript while speech continues.
+    partial_interval_s: float = 1.2
+    partial_min_s: float = 1.0
+    partial_max_s: float = 12.0
+    partial_min_growth_s: float = 0.6
+    keepalive_interval_s: float = 5.0
 
 
 async def _send_error(
@@ -133,6 +141,95 @@ async def _utterance_worker(
             queue.task_done()
 
 
+async def _partial_worker(
+    queue: asyncio.Queue[Any],
+    websocket: WebSocket,
+    ws_lock: asyncio.Lock,
+    state: dict[str, Any],
+    abort_event: threading.Event,
+) -> None:
+    """Transcribe snapshots of in-progress speech for near-streaming text.
+
+    The receive loop only enqueues when the buffer has grown enough, so this
+    worker never competes with the final utterance for every audio frame. ASR
+    serialization is still enforced by the adapter's own lock.
+    """
+    while True:
+        job = await queue.get()
+        try:
+            if job is _STOP:
+                return
+
+            utterance_id, pcm_bytes = job
+            if abort_event.is_set() or not state.get("in_speech"):
+                continue
+
+            pcm_int16 = np.frombuffer(pcm_bytes, dtype=np.int16)
+            pcm_float32 = pcm_int16.astype(np.float32) / 32768.0
+            duration = len(pcm_float32) / _SAMPLE_RATE
+
+            manager = get_model_manager()
+            loop = asyncio.get_event_loop()
+            asr = await manager.get_asr()
+            try:
+                result = await loop.run_in_executor(
+                    None, asr.transcribe_array, pcm_float32, duration
+                )
+            except ValueError as exc:
+                logger.debug("Partial ASR rejected audio: %s", exc)
+                continue
+
+            text = result.get("text", "").strip()
+            if text:
+                logger.info(
+                    "Partial ASR: duration=%.2fs chars=%d",
+                    duration,
+                    len(text),
+                )
+            if (
+                not text
+                or abort_event.is_set()
+                or not state.get("in_speech")
+                or state.get("utterance_id") != utterance_id
+            ):
+                continue
+
+            async with ws_lock:
+                await websocket.send_json({
+                    "type": "asr_interim",
+                    "event": "asr_interim",
+                    "text": text,
+                    "is_partial": True,
+                })
+        except asyncio.CancelledError:
+            raise
+        except Exception:  # noqa: BLE001
+            logger.exception("Partial ASR worker failed")
+        finally:
+            queue.task_done()
+
+
+async def _keepalive_worker(
+    websocket: WebSocket,
+    ws_lock: asyncio.Lock,
+    abort_event: threading.Event,
+) -> None:
+    """Send periodic frames so idle proxies do not drop the WebSocket."""
+    while not abort_event.is_set():
+        try:
+            await asyncio.sleep(VADSettings.keepalive_interval_s)
+        except asyncio.CancelledError:
+            raise
+        if abort_event.is_set():
+            return
+        try:
+            async with ws_lock:
+                await websocket.send_json({"type": "keepalive", "event": "keepalive"})
+        except Exception:  # noqa: BLE001
+            logger.debug("Keepalive send failed; stopping loop", exc_info=True)
+            return
+
+
 # ---------------------------------------------------------------------------
 # Core pipeline helpers
 # ---------------------------------------------------------------------------
@@ -173,6 +270,13 @@ async def _process_utterance(
     vram_tracker.record_warm_inference("phoasr", asr_ms)
 
     transcript = asr_res.get("text", "").strip()
+    logger.info(
+        "Final ASR: duration=%.2fs bytes=%d chars=%d elapsed_ms=%.0f",
+        duration,
+        len(pcm_bytes),
+        len(transcript),
+        asr_ms,
+    )
     async with ws_lock:
         await websocket.send_json({
             "type": "asr_final",
@@ -357,6 +461,14 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
     # Odd-length byte carry-over
     pending_byte: bytes = b""
 
+    # Per-connection audio accounting. If a client connects but never sends
+    # usable audio, the summary log makes that obvious.
+    audio_chunks = 0
+    audio_bytes = 0
+    max_rms = 0.0
+    speech_segments = 0
+    last_audio_log_at = time.monotonic()
+
     # Job queue and worker task
     job_queue: asyncio.Queue[Any] = asyncio.Queue()
     ws_lock = asyncio.Lock()
@@ -365,6 +477,63 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
     worker_task = asyncio.ensure_future(
         _utterance_worker(job_queue, websocket, ws_lock, config_ref, abort_event)
     )
+
+    # Near-streaming partial ASR: a single-slot queue keeps only the newest
+    # snapshot, so a slow partial never delays the final utterance.
+    partial_state: dict[str, Any] = {"in_speech": False, "utterance_id": 0}
+    partial_queue: asyncio.Queue[Any] = asyncio.Queue(maxsize=1)
+    partial_task = asyncio.ensure_future(
+        _partial_worker(partial_queue, websocket, ws_lock, partial_state, abort_event)
+    )
+    keepalive_task = asyncio.ensure_future(
+        _keepalive_worker(websocket, ws_lock, abort_event)
+    )
+
+    partial_max_bytes = int(VADSettings.partial_max_s * _BYTES_PER_SECOND)
+    last_partial_at = 0.0
+    last_partial_bytes = 0
+
+    def _discard_pending_partials() -> None:
+        while True:
+            try:
+                partial_queue.get_nowait()
+                partial_queue.task_done()
+            except asyncio.QueueEmpty:
+                return
+
+    def _reset_partial_tracking() -> None:
+        nonlocal last_partial_at, last_partial_bytes
+        last_partial_at = 0.0
+        last_partial_bytes = 0
+        _discard_pending_partials()
+
+    def _schedule_partial() -> None:
+        nonlocal last_partial_at, last_partial_bytes
+        if not in_speech:
+            return
+        buffered_bytes = len(audio_buffer)
+        if buffered_bytes < int(VADSettings.partial_min_s * _BYTES_PER_SECOND):
+            return
+        now = time.monotonic()
+        if now - last_partial_at < VADSettings.partial_interval_s:
+            return
+        growth_bytes = buffered_bytes - last_partial_bytes
+        if growth_bytes < int(VADSettings.partial_min_growth_s * _BYTES_PER_SECOND):
+            return
+        snapshot = (
+            bytes(audio_buffer[-partial_max_bytes:])
+            if partial_max_bytes > 0
+            else bytes(audio_buffer)
+        )
+        if partial_queue.full():
+            try:
+                partial_queue.get_nowait()
+                partial_queue.task_done()
+            except asyncio.QueueEmpty:
+                pass
+        partial_queue.put_nowait((partial_state["utterance_id"], snapshot))
+        last_partial_at = now
+        last_partial_bytes = buffered_bytes
 
     try:
         # Acknowledge connection
@@ -380,6 +549,13 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
             message = await websocket.receive()
 
             if message.get("type") == "websocket.disconnect":
+                logger.info(
+                    "Client sent disconnect: code=%s reason=%r frames=%d bytes=%d",
+                    message.get("code"),
+                    message.get("reason"),
+                    audio_chunks,
+                    audio_bytes,
+                )
                 break
 
             # ── 1. Handle JSON Control Messages ────────────────────────────
@@ -426,6 +602,12 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
                     clean_custom = custom if isinstance(custom, str) else ""
                     config["context"] = f"{clean_preset} {clean_custom}".strip()
                     config["clone_voice"] = bool(payload.get("clone_voice", False))
+                    logger.info(
+                        "Start requested: source=%s target=%s frames_so_far=%d",
+                        source_lang,
+                        target_lang,
+                        audio_chunks,
+                    )
                     async with ws_lock:
                         await websocket.send_json({
                             "type": "config_updated",
@@ -436,11 +618,18 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
                 elif action == "flush":
                     # Enqueue only if we have enough speech; never process silence.
                     if in_speech and speech_samples >= VADSettings.min_speech_samples:
+                        logger.info(
+                            "Flush requested (segment=%d) duration=%.2fs; enqueueing final",
+                            speech_segments,
+                            speech_samples / _SAMPLE_RATE,
+                        )
                         job_queue.put_nowait(("utterance", bytes(audio_buffer)))
                     audio_buffer.clear()
                     ring_buffer.clear()
                     ring_buffer_size = 0
                     in_speech = False
+                    partial_state["in_speech"] = False
+                    _reset_partial_tracking()
                     silence_samples = 0
                     speech_samples = 0
 
@@ -460,12 +649,21 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
 
                 elif action == "stop":
                     # If mid-utterance with enough speech, enqueue it first.
+                    logger.info(
+                        "Stop requested: in_speech=%s duration=%.2fs frames=%d bytes=%d",
+                        in_speech,
+                        speech_samples / _SAMPLE_RATE,
+                        audio_chunks,
+                        audio_bytes,
+                    )
                     if in_speech and speech_samples >= VADSettings.min_speech_samples:
                         job_queue.put_nowait(("utterance", bytes(audio_buffer)))
                     audio_buffer.clear()
                     ring_buffer.clear()
                     ring_buffer_size = 0
                     in_speech = False
+                    partial_state["in_speech"] = False
+                    _reset_partial_tracking()
                     silence_samples = 0
                     speech_samples = 0
 
@@ -506,11 +704,39 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
                 samples = np.frombuffer(raw_chunk, dtype=np.int16).astype(np.float32) / 32768.0
                 rms = float(np.sqrt(np.mean(samples ** 2))) if len(samples) > 0 else 0.0
 
+                audio_chunks += 1
+                audio_bytes += len(raw_chunk)
+                if rms > max_rms:
+                    max_rms = rms
+                now = time.monotonic()
+                if audio_chunks == 1 or now - last_audio_log_at >= 5.0:
+                    last_audio_log_at = now
+                    logger.info(
+                        "Audio frames=%d bytes=%d last_rms=%.4f max_rms=%.4f in_speech=%s",
+                        audio_chunks,
+                        audio_bytes,
+                        rms,
+                        max_rms,
+                        in_speech,
+                    )
+
                 if rms > VADSettings.rms_threshold:
                     # ── Speech active ───────────────────────────────────────
                     if not in_speech:
                         # Start a fresh utterance from the ring buffer content.
                         in_speech = True
+                        speech_segments += 1
+                        logger.info(
+                            "Speech started (segment=%d) after %d audio frames; rms=%.4f",
+                            speech_segments,
+                            audio_chunks,
+                            rms,
+                        )
+                        partial_state["in_speech"] = True
+                        partial_state["utterance_id"] += 1
+                        _discard_pending_partials()
+                        last_partial_at = time.monotonic()
+                        last_partial_bytes = 0
                         silence_samples = 0
                         speech_samples = len(samples)
                         # Seed the audio buffer with pre-speech ring buffer.
@@ -534,13 +760,22 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
 
                     # ── 2c. Utterance cap ───────────────────────────────────
                     if len(audio_buffer) >= _max_utterance_bytes:
+                        logger.info(
+                            "Speech capped (segment=%d) at %.1fs; enqueueing final",
+                            speech_segments,
+                            len(audio_buffer) / _BYTES_PER_SECOND,
+                        )
                         job_queue.put_nowait(("utterance", bytes(audio_buffer)))
                         audio_buffer.clear()
                         in_speech = False
+                        partial_state["in_speech"] = False
+                        _reset_partial_tracking()
                         silence_samples = 0
                         speech_samples = 0
                         ring_buffer.clear()
                         ring_buffer_size = 0
+                    else:
+                        _schedule_partial()
 
                 else:
                     if in_speech:
@@ -552,9 +787,16 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
                             silence_samples >= silence_threshold_samples
                             and speech_samples >= VADSettings.min_speech_samples
                         ):
+                            logger.info(
+                                "Speech ended (segment=%d) duration=%.2fs; enqueueing final",
+                                speech_segments,
+                                speech_samples / _SAMPLE_RATE,
+                            )
                             job_queue.put_nowait(("utterance", bytes(audio_buffer)))
                             audio_buffer.clear()
                             in_speech = False
+                            partial_state["in_speech"] = False
+                            _reset_partial_tracking()
                             silence_samples = 0
                             speech_samples = 0
                             ring_buffer.clear()
@@ -567,22 +809,36 @@ async def websocket_stream_endpoint(websocket: WebSocket) -> None:
                             evicted = ring_buffer.popleft()
                             ring_buffer_size -= len(evicted)
 
-    except WebSocketDisconnect:
-        logger.info("Client disconnected from /ws/stream")
+    except WebSocketDisconnect as exc:
+        logger.info(
+            "Client disconnected from /ws/stream: code=%s reason=%r frames=%d bytes=%d",
+            getattr(exc, "code", None),
+            getattr(exc, "reason", None),
+            audio_chunks,
+            audio_bytes,
+        )
     except Exception:
         logger.exception("Error in /ws/stream")
     finally:
+        logger.info(
+            "Stream summary: frames=%d bytes=%d max_rms=%.4f speech_segments=%d",
+            audio_chunks,
+            audio_bytes,
+            max_rms,
+            speech_segments,
+        )
         # Signal the worker and wait for it to exit cleanly.
         # Abort first so any in-flight translation generator releases the LLM
         # lock instead of generating all remaining tokens after disconnect.
         abort_event.set()
+        keepalive_task.cancel()
+        partial_task.cancel()
         job_queue.put_nowait(_STOP)
         try:
             await asyncio.wait_for(job_queue.join(), timeout=0.5)
         except asyncio.TimeoutError:
             pass
         worker_task.cancel()
-        try:
-            await worker_task
-        except (asyncio.CancelledError, Exception):
-            pass
+        for task in (worker_task, partial_task, keepalive_task):
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
