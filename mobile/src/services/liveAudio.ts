@@ -16,6 +16,18 @@ const BITS_PER_SAMPLE = 16;
 // 100ms of 16kHz mono 16-bit audio, matching the backend VAD chunk size.
 const BUFFER_SIZE_BYTES = 3200;
 const ANDROID_VOICE_RECOGNITION = 6;
+const ANDROID_MIC = 1;
+const ANDROID_DEFAULT = 0;
+// Some devices expose VOICE_RECOGNITION but return no frames; fall back to the
+// plain microphone and finally the platform default source.
+const AUDIO_SOURCE_FALLBACKS: readonly number[] = [
+  ANDROID_VOICE_RECOGNITION,
+  ANDROID_MIC,
+  ANDROID_DEFAULT,
+];
+// If a source produces no PCM within this window, try the next source.
+const FIRST_DATA_TIMEOUT_MS = 1500;
+const RETRY_DELAY_MS = 300;
 const BASE64_RADIX = 4;
 const BASE64_PAD_CHAR = '=';
 const BASE64_PAD_CODE = BASE64_PAD_CHAR.charCodeAt(0);
@@ -45,9 +57,14 @@ interface LiveAudioStreamModule {
 
 let streamModule: LiveAudioStreamModule | null = null;
 let activeHandler: LiveAudioChunkHandler | null = null;
+let onDataReceived: (() => void) | null = null;
 let listenerRegistered = false;
 let isCapturing = false;
 let captureGeneration = 0;
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 export function isLiveAudioSupported(): boolean {
   return Boolean(NativeModules.RNLiveAudioStream);
@@ -150,6 +167,7 @@ function decodeBase64Pcm(base64: string): Uint8Array {
 
 export async function startLiveAudioCapture(
   onChunk: LiveAudioChunkHandler,
+  onDiagnostic?: (message: string) => void,
 ): Promise<void> {
   if (isCapturing) {
     activeHandler = onChunk;
@@ -160,7 +178,13 @@ export async function startLiveAudioCapture(
   const generation = captureGeneration + 1;
   captureGeneration = generation;
 
-  await ensureMicrophonePermission();
+  // Requesting permission again after the WebSocket is already open can make
+  // Android briefly move the activity to the background. Only ask when the
+  // permission is not already granted.
+  const current = await Audio.getPermissionsAsync();
+  if (current.status !== 'granted') {
+    await ensureMicrophonePermission();
+  }
   if (generation !== captureGeneration) return;
 
   await Audio.setAudioModeAsync({
@@ -171,37 +195,86 @@ export async function startLiveAudioCapture(
   });
   if (generation !== captureGeneration) return;
 
-  stream.init({
-    sampleRate: SAMPLE_RATE_HZ,
-    channels: CHANNEL_COUNT,
-    bitsPerSample: BITS_PER_SAMPLE,
-    audioSource: ANDROID_VOICE_RECOGNITION,
-    bufferSize: BUFFER_SIZE_BYTES,
-    wavFile: '',
-  });
-
   if (!listenerRegistered) {
     stream.on('data', (data) => {
-      activeHandler?.(decodeBase64Pcm(data));
+      const chunk = decodeBase64Pcm(data);
+      if (chunk.length === 0) return;
+      onDataReceived?.();
+      activeHandler?.(chunk);
     });
     listenerRegistered = true;
   }
 
-  activeHandler = onChunk;
-  stream.start();
-  isCapturing = true;
+  for (let index = 0; index < AUDIO_SOURCE_FALLBACKS.length; index += 1) {
+    if (generation !== captureGeneration) return;
+
+    if (index > 0) {
+      // Give the previous recorder time to release the microphone before
+      // opening a new AudioRecord with another source.
+      try {
+        void Promise.resolve(stream.stop()).catch(() => undefined);
+      } catch {
+        // The native recorder may already be stopped.
+      }
+      await wait(RETRY_DELAY_MS);
+      if (generation !== captureGeneration) return;
+    }
+
+    let receivedData = false;
+    const source = AUDIO_SOURCE_FALLBACKS[index];
+    onDiagnostic?.(`Thử nguồn audio ${source}…`);
+    onDataReceived = () => {
+      receivedData = true;
+    };
+    activeHandler = onChunk;
+
+    try {
+      stream.init({
+        sampleRate: SAMPLE_RATE_HZ,
+        channels: CHANNEL_COUNT,
+        bitsPerSample: BITS_PER_SAMPLE,
+        audioSource: source,
+        bufferSize: BUFFER_SIZE_BYTES,
+        wavFile: '',
+      });
+      stream.start();
+    } catch {
+      onDataReceived = null;
+      activeHandler = null;
+      onDiagnostic?.(`Nguồn ${source} lỗi khởi tạo.`);
+      continue;
+    }
+
+    await wait(FIRST_DATA_TIMEOUT_MS);
+    onDataReceived = null;
+    if (generation !== captureGeneration) return;
+
+    if (receivedData) {
+      isCapturing = true;
+      onDiagnostic?.(`Nguồn ${source}: có dữ liệu.`);
+      return;
+    }
+
+    onDiagnostic?.(`Nguồn ${source}: không có dữ liệu.`);
+    activeHandler = null;
+  }
+
+  stopLiveAudioCapture();
+  throw new Error('MIC_NO_DATA');
 }
 
 export function stopLiveAudioCapture(): void {
   captureGeneration += 1;
+  onDataReceived = null;
   activeHandler = null;
-  if (!isCapturing) return;
   isCapturing = false;
 
-  try {
-    void Promise.resolve(streamModule?.stop()).catch(() => undefined);
-  } catch {
-    // The native recorder may already be stopped.
+  if (streamModule) {
+    try {
+      void Promise.resolve(streamModule.stop()).catch(() => undefined);
+    } catch {
+      // The native recorder may already be stopped.
+    }
   }
 
   void Audio.setAudioModeAsync({ allowsRecordingIOS: false }).catch(

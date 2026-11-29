@@ -3,8 +3,22 @@
  * Connects to /ws/stream over local LAN or Cloudflare Tunnel.
  */
 import { getStreamWebSocketUrl } from './api';
+import {
+  DEFAULT_SOURCE_CODE,
+  DEFAULT_TARGET_CODE,
+} from '../constants/languages';
 
 const STOP_DRAIN_TIMEOUT_MS = 5000;
+const HEARTBEAT_INTERVAL_MS = 1500;
+
+export interface StreamCloseInfo {
+  code: number;
+  reason: string;
+  /** True when the client itself called disconnect(). */
+  intentional: boolean;
+  /** App-supplied label for an intentional close. */
+  intentionalReason: string;
+}
 
 export interface StreamEvent {
   event: 'asr_interim' | 'asr_final' | 'trans_delta' | 'trans_final' | 'tts_audio' | 'error';
@@ -28,13 +42,18 @@ export interface StreamOptions {
   onTransFinal?: (text: string) => void;
   onError?: (err: string) => void;
   onAudioChunk?: (base64Audio: string) => void;
-  onClose?: () => void;
+  onClose?: (info: StreamCloseInfo) => void;
+  /** The server finished draining after a stop request. */
+  onStopped?: () => void;
 }
 
 export class StreamClient {
   private ws: WebSocket | null = null;
   private options: StreamOptions;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private intentionalClose = false;
+  private intentionalReason = '';
 
   constructor(options: StreamOptions = {}) {
     this.options = options;
@@ -57,13 +76,15 @@ export class StreamClient {
           // Handshake payload as per spec.md contract
           const handshake = {
             action: 'start',
-            source_lang: this.options.sourceLang || 'vi',
-            target_lang: this.options.targetLang || 'en',
+            source_lang: this.options.sourceLang || DEFAULT_SOURCE_CODE,
+            target_lang: this.options.targetLang || DEFAULT_TARGET_CODE,
             context_preset: this.options.contextPreset || 'General',
             custom_context: this.options.customContext || '',
             clone_voice: this.options.cloneVoice ?? false,
           };
           this.ws?.send(JSON.stringify(handshake));
+          this.intentionalClose = false;
+          this.startHeartbeat();
           settle(() => resolve());
         };
 
@@ -72,7 +93,8 @@ export class StreamClient {
             if (typeof event.data === 'string') {
               const data = JSON.parse(event.data);
               if (data.type === 'stopped') {
-                this.disconnect();
+                this.options.onStopped?.();
+                this.disconnect('server-stopped');
                 return;
               }
               switch (data.event) {
@@ -112,8 +134,17 @@ export class StreamClient {
           settle(() => reject(err));
         };
 
-        this.ws.onclose = () => {
-          this.options.onClose?.();
+        this.ws.onclose = (event: WebSocketCloseEvent) => {
+          this.stopHeartbeat();
+          const info: StreamCloseInfo = {
+            code: event.code ?? 0,
+            reason: event.reason ?? '',
+            intentional: this.intentionalClose,
+            intentionalReason: this.intentionalReason,
+          };
+          this.intentionalClose = false;
+          this.intentionalReason = '';
+          this.options.onClose?.(info);
           settle(() => reject(new Error('WebSocket closed before opening')));
         };
       } catch (err) {
@@ -149,12 +180,33 @@ export class StreamClient {
     }
   }
 
-  disconnect(): void {
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatTimer = setInterval(() => {
+      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+        // Keeps mobile NAT/tunnel idle timers from dropping the socket while
+        // the microphone is between chunks.
+        this.ws.send(JSON.stringify({ action: 'heartbeat' }));
+      }
+    }, HEARTBEAT_INTERVAL_MS);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
+  disconnect(reason = 'client-disconnect'): void {
+    this.stopHeartbeat();
     if (this.stopTimer) {
       clearTimeout(this.stopTimer);
       this.stopTimer = null;
     }
     if (this.ws) {
+      this.intentionalClose = true;
+      this.intentionalReason = reason;
       this.ws.close();
       this.ws = null;
     }

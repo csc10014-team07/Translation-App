@@ -492,3 +492,87 @@ def test_abort_closes_translation_generator():
 
     assert started.wait(timeout=2), "Translation generator never started"
     assert closed.wait(timeout=2), "Translation generator was not closed after abort"
+
+
+# ---------------------------------------------------------------------------
+# (h) Near-streaming: partial ASR refreshes asr_interim while speech continues.
+# ---------------------------------------------------------------------------
+
+
+def test_near_streaming_partial_transcript(monkeypatch):
+    """asr_interim must carry real ASR text before the final utterance ends."""
+    import time as _time
+
+    monkeypatch.setattr(stream_mod.VADSettings, "partial_interval_s", 0.1)
+    monkeypatch.setattr(stream_mod.VADSettings, "partial_min_s", 0.2)
+    monkeypatch.setattr(stream_mod.VADSettings, "partial_min_growth_s", 0.1)
+    monkeypatch.setattr(stream_mod.VADSettings, "partial_max_s", 12.0)
+
+    def transcribe(data, duration=None):
+        text = "partial-text" if (duration or 0.0) < 1.0 else "final-text"
+        return {"text": text, "language": "vi", "duration": duration}
+
+    manager, *_ = _make_fake_manager(asr_fn=transcribe)
+    app_ = _make_test_app(manager)
+
+    from starlette.testclient import TestClient
+
+    messages: list[dict] = []
+    client = TestClient(app_)
+    with client.websocket_connect("/ws/stream") as ws:
+        assert ws.receive_json()["type"] == "ready"
+
+        for _ in range(8):
+            ws.send_bytes(_speech_chunk(0.1))
+            _time.sleep(0.1)
+
+        ws.send_bytes(_silence_chunk(0.5))
+        ws.send_json({"action": "stop"})
+
+        while True:
+            msg = ws.receive_json()
+            messages.append(msg)
+            if msg.get("type") == "stopped":
+                break
+
+    partials = [
+        m.get("text")
+        for m in messages
+        if m.get("type") == "asr_interim" and m.get("is_partial")
+    ]
+    finals = [m.get("text") for m in messages if m.get("type") == "asr_final"]
+
+    assert "partial-text" in partials, f"Expected partial ASR text, got: {messages}"
+    assert "final-text" in finals, f"Expected final ASR text, got: {messages}"
+
+
+# ---------------------------------------------------------------------------
+# (i) Keepalive frames keep an idle WebSocket from being dropped.
+# ---------------------------------------------------------------------------
+
+
+def test_keepalive_frames_are_sent(monkeypatch):
+    """An idle connection must receive periodic keepalive frames."""
+    import time as _time
+
+    monkeypatch.setattr(stream_mod.VADSettings, "keepalive_interval_s", 0.1)
+
+    manager, *_ = _make_fake_manager()
+    app_ = _make_test_app(manager)
+
+    from starlette.testclient import TestClient
+
+    messages: list[dict] = []
+    client = TestClient(app_)
+    with client.websocket_connect("/ws/stream") as ws:
+        assert ws.receive_json()["type"] == "ready"
+        _time.sleep(0.35)
+        ws.send_json({"action": "stop"})
+
+        while True:
+            msg = ws.receive_json()
+            messages.append(msg)
+            if msg.get("type") == "stopped":
+                break
+
+    assert any(m.get("type") == "keepalive" for m in messages), messages
