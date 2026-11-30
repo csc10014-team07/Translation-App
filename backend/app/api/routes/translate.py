@@ -10,6 +10,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.api.deps import dep_model_manager
 from app.core.vram_monitor import vram_tracker
 from app.models.manager import ModelManager
+from app.models.translation_adapter import (
+    TRANSLATION_VALIDATION_MESSAGE,
+    TranslationValidationError,
+)
 from app.schemas.translate import TranslateRequest, TranslateResponse
 
 logger = logging.getLogger(__name__)
@@ -66,6 +70,12 @@ async def translate_text(
 
     except HTTPException:
         raise
+    except TranslationValidationError as exc:
+        logger.info("Translation rejected by output guard: %s", exc)
+        raise HTTPException(
+            status_code=422,
+            detail=TRANSLATION_VALIDATION_MESSAGE,
+        ) from exc
     except RuntimeError as exc:
         logger.warning("Translation model not loaded or inference failed: %s", exc)
         raise HTTPException(status_code=503, detail="Translation service unavailable.") from exc

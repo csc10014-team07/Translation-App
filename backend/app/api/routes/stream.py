@@ -27,6 +27,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from app.core.config import settings
 from app.core.vram_monitor import vram_tracker
 from app.models.manager import get_model_manager
+from app.models.translation_adapter import TranslationValidationError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Streaming"])
@@ -322,64 +323,96 @@ async def _stream_translation_and_tts(
         abort_event.set()
         raise
 
-    full_tokens: list[str] = []
-    token_queue: asyncio.Queue[str | None] = asyncio.Queue()
+    translated_text = ""
 
-    def _producer() -> None:
-        generator = translation_adapter.translate_stream(
-            text=text,
-            target_language=target_lang,
-            source_language=source_lang,
-            context=context,
-        )
+    if translation_adapter.needs_non_stream(text):
         try:
-            for tok in generator:
-                if abort_event.is_set():
+            translated_text = await loop.run_in_executor(
+                None,
+                lambda: translation_adapter.translate(
+                    text=text,
+                    target_language=target_lang,
+                    source_language=source_lang,
+                    context=context,
+                ),
+            )
+        except TranslationValidationError as exc:
+            await _send_error(websocket, ws_lock, exc)
+            return
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Non-stream translation failed: %s", exc)
+            await _send_error(websocket, ws_lock, exc)
+            return
+
+        if isinstance(translated_text, tuple):
+            translated_text = translated_text[0]
+        trans_ms = (time.monotonic() - t1) * 1000
+        vram_tracker.record_warm_inference("gemma", trans_ms)
+    else:
+        full_tokens: list[str] = []
+        token_queue: asyncio.Queue[str | None] = asyncio.Queue()
+        error_holder: list[Exception] = []
+
+        def _producer() -> None:
+            generator = translation_adapter.translate_stream(
+                text=text,
+                target_language=target_lang,
+                source_language=source_lang,
+                context=context,
+            )
+            try:
+                for tok in generator:
+                    if abort_event.is_set():
+                        break
+                    loop.call_soon_threadsafe(token_queue.put_nowait, tok)
+            except Exception as err:  # noqa: BLE001
+                error_holder.append(err)
+                logger.warning("Error in translation generator: %s", err)
+            finally:
+                # Closing the generator runs its ``finally`` block, releasing the
+                # LLM lock promptly instead of generating all remaining tokens.
+                close = getattr(generator, "close", None)
+                if callable(close):
+                    try:
+                        close()
+                    except Exception:  # noqa: BLE001
+                        logger.debug("Error closing translation generator", exc_info=True)
+                loop.call_soon_threadsafe(token_queue.put_nowait, None)
+
+        producer_future = loop.run_in_executor(None, _producer)
+
+        try:
+            while not abort_event.is_set():
+                tok = await token_queue.get()
+                if tok is None:
                     break
-                loop.call_soon_threadsafe(token_queue.put_nowait, tok)
-        except Exception as err:
-            logger.warning("Error in translation generator: %s", err)
-        finally:
-            # Closing the generator runs its ``finally`` block, releasing the
-            # LLM lock promptly instead of generating all remaining tokens.
-            close = getattr(generator, "close", None)
-            if callable(close):
-                try:
-                    close()
-                except Exception:  # noqa: BLE001
-                    logger.debug("Error closing translation generator", exc_info=True)
-            loop.call_soon_threadsafe(token_queue.put_nowait, None)
+                full_tokens.append(tok)
+                async with ws_lock:
+                    await websocket.send_json({
+                        "type": "trans_delta",
+                        "event": "trans_delta",
+                        "delta": tok,
+                        "token": tok,
+                    })
+        except asyncio.CancelledError:
+            abort_event.set()
+            raise
+        except Exception:
+            abort_event.set()
+            raise
 
-    producer_future = loop.run_in_executor(None, _producer)
+        if abort_event.is_set():
+            return
 
-    try:
-        while not abort_event.is_set():
-            tok = await token_queue.get()
-            if tok is None:
-                break
-            full_tokens.append(tok)
-            async with ws_lock:
-                await websocket.send_json({
-                    "type": "trans_delta",
-                    "event": "trans_delta",
-                    "delta": tok,
-                    "token": tok,
-                })
-    except asyncio.CancelledError:
-        abort_event.set()
-        raise
-    except Exception:
-        abort_event.set()
-        raise
+        await producer_future
 
-    if abort_event.is_set():
-        return
+        if error_holder:
+            await _send_error(websocket, ws_lock, error_holder[0])
+            return
 
-    await producer_future
-
-    translated_text = "".join(full_tokens).strip()
-    trans_ms = (time.monotonic() - t1) * 1000
-    vram_tracker.record_warm_inference("gemma", trans_ms)
+        translated_text = "".join(full_tokens).strip()
+        trans_ms = (time.monotonic() - t1) * 1000
+        vram_tracker.record_warm_inference("gemma", trans_ms)
 
     async with ws_lock:
         await websocket.send_json({

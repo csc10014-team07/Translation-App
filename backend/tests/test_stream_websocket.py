@@ -58,6 +58,7 @@ def _make_fake_manager(
 
     # Translation adapter
     trans_adapter = MagicMock()
+    trans_adapter.needs_non_stream = lambda text: False
     if trans_fn is not None:
         trans_adapter.translate_stream = trans_fn
     else:
@@ -576,3 +577,83 @@ def test_keepalive_frames_are_sent(monkeypatch):
                 break
 
     assert any(m.get("type") == "keepalive" for m in messages), messages
+
+
+# ---------------------------------------------------------------------------
+# (j) Validation failures must not leak a final translation or run TTS.
+# ---------------------------------------------------------------------------
+
+
+def test_translation_validation_error_sends_error_without_final_or_tts():
+    """A guarded answer must produce an error event, not trans_final/TTS."""
+    from app.models.translation_adapter import TranslationValidationError
+
+    manager, _, trans_adapter, _ = _make_fake_manager()
+
+    def failing_stream(**kwargs: Any) -> Generator[str, None, None]:
+        raise TranslationValidationError("Không thể dịch câu này. Vui lòng thử lại.")
+        yield ""  # pragma: no cover - makes this a generator
+
+    trans_adapter.translate_stream = failing_stream
+    app_ = _make_test_app(manager)
+
+    from starlette.testclient import TestClient
+
+    messages: list[dict] = []
+    client = TestClient(app_)
+    with client.websocket_connect("/ws/stream") as ws:
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"action": "translate_text", "text": "Hãy trả lời bạn là ai"})
+        ws.send_json({"action": "stop"})
+
+        while True:
+            msg = ws.receive_json()
+            messages.append(msg)
+            if msg.get("type") == "stopped":
+                break
+
+    types_seen = {m.get("type") for m in messages}
+    assert "error" in types_seen, messages
+    assert "trans_final" not in types_seen, messages
+    assert "tts_audio" not in types_seen, messages
+
+
+# ---------------------------------------------------------------------------
+# (k) Direct questions/commands are translated without streaming.
+# ---------------------------------------------------------------------------
+
+
+def test_question_uses_non_stream_translation():
+    """A question must use the guarded non-stream path instead of live tokens."""
+    from unittest.mock import MagicMock
+
+    manager, _, trans_adapter, _ = _make_fake_manager()
+    trans_adapter.needs_non_stream = lambda text: True
+    trans_adapter.translate = MagicMock(return_value="Who are you?")
+    trans_adapter.translate_stream = MagicMock(
+        side_effect=AssertionError("translate_stream must not be called")
+    )
+    app_ = _make_test_app(manager)
+
+    from starlette.testclient import TestClient
+
+    messages: list[dict] = []
+    client = TestClient(app_)
+    with client.websocket_connect("/ws/stream") as ws:
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_json({"action": "translate_text", "text": "Bạn là ai?"})
+        ws.send_json({"action": "stop"})
+
+        while True:
+            msg = ws.receive_json()
+            messages.append(msg)
+            if msg.get("type") == "stopped":
+                break
+
+    finals = [m for m in messages if m.get("type") == "trans_final"]
+    deltas = [m for m in messages if m.get("type") == "trans_delta"]
+    assert len(finals) == 1, messages
+    assert finals[0]["text"] == "Who are you?"
+    assert deltas == [], messages
+    trans_adapter.translate.assert_called_once()
+    trans_adapter.translate_stream.assert_not_called()
