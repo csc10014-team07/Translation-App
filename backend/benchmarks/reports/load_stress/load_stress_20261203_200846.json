@@ -1,0 +1,2334 @@
+{
+  "timestamp": "2026-12-03T20:08:47+0700",
+  "base_url": "http://127.0.0.1:8000",
+  "server_pid": 464,
+  "settings": {
+    "load_duration_s": 45.0,
+    "stress_duration_s": 60.0,
+    "request_timeout_s": 120.0,
+    "load_levels": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "stress_levels": [
+      8,
+      16,
+      32,
+      64
+    ],
+    "ws_levels": [
+      2,
+      4,
+      8
+    ],
+    "skip_edge": false
+  },
+  "preflight": {
+    "health": {
+      "status": "ok",
+      "device": "cuda",
+      "vram": {
+        "used_mb": 1732.0,
+        "free_mb": 6391.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 922.9
+      },
+      "vram_allocated_mb": 922.9,
+      "vram_total_mb": 8123.8,
+      "models_loaded": {
+        "asr": true,
+        "translation": true,
+        "ocr": true,
+        "tts_pocket": true
+      }
+    },
+    "gpu": {
+      "utilization_percent": 6.0,
+      "memory_used_mb": 7346.0,
+      "memory_total_mb": 8151.0,
+      "temperature_c": 51.5,
+      "power_w": 19.59
+    },
+    "host": {
+      "host_memory_percent": 30.0,
+      "host_memory_used_mb": 4766.79,
+      "process_cpu_percent": 0.0,
+      "process_rss_mb": 4142.01,
+      "process_threads": 312
+    },
+    "metrics": {
+      "model_status": {
+        "device": "cuda",
+        "started": true,
+        "models_loaded": {
+          "asr": true,
+          "translation": true,
+          "ocr": true,
+          "tts_pocket": true
+        },
+        "load_errors": {}
+      },
+      "latency_metrics": {
+        "current_vram": {
+          "used_mb": 1732.0,
+          "free_mb": 6391.8,
+          "total_mb": 8123.8,
+          "allocated_mb": 922.9
+        },
+        "cold_starts": {},
+        "warm_inferences": {
+          "gemma": {
+            "count": 138,
+            "min_ms": 93.0,
+            "max_ms": 8985.5,
+            "avg_ms": 674.1,
+            "last_ms": 310.3
+          },
+          "tts": {
+            "count": 61,
+            "min_ms": 551.3,
+            "max_ms": 7589.7,
+            "avg_ms": 1078.2,
+            "last_ms": 7589.7
+          },
+          "phoasr": {
+            "count": 42,
+            "min_ms": 283.2,
+            "max_ms": 3644.9,
+            "avg_ms": 1331.1,
+            "last_ms": 2409.4
+          },
+          "rapidocr": {
+            "count": 99,
+            "min_ms": 277.0,
+            "max_ms": 3252.7,
+            "avg_ms": 755.9,
+            "last_ms": 1042.1
+          }
+        },
+        "vram_snapshots": []
+      }
+    },
+    "server_pid": 464
+  },
+  "warmup": {
+    "translate": {
+      "attempts": 2,
+      "successful": 2,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 518.08,
+          "error": null
+        },
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 334.82,
+          "error": null
+        }
+      ]
+    },
+    "asr": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 2715.92,
+          "error": null
+        }
+      ]
+    },
+    "ocr": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 902.4,
+          "error": null
+        }
+      ]
+    },
+    "pocket_tts": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 1496.01,
+          "error": null
+        }
+      ]
+    },
+    "edge_tts": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 739.11,
+          "error": null
+        }
+      ]
+    }
+  },
+  "load": {
+    "translate": [
+      {
+        "name": "translate",
+        "concurrency": 1,
+        "duration_s": 45.0,
+        "wall_s": 45.016,
+        "requests": 60,
+        "successful": 60,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 60
+        },
+        "latency_ms": {
+          "count": 60,
+          "mean": 749.83,
+          "p50": 805.63,
+          "p95": 1057.57,
+          "p99": 1183.01,
+          "min": 318.38,
+          "max": 1275.35
+        },
+        "all_latency_ms": {
+          "count": 60,
+          "mean": 749.83,
+          "p50": 805.63,
+          "p95": 1057.57,
+          "p99": 1183.01,
+          "min": 318.38,
+          "max": 1275.35
+        },
+        "throughput_rps": 1.333,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 43,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 88.74,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7369.77,
+            "max": 7435.0
+          },
+          "gpu_temperature_c": {
+            "mean": 65.43,
+            "max": 68.6
+          },
+          "host_memory_percent": {
+            "mean": 30.6,
+            "max": 31.1
+          },
+          "process_cpu_percent": {
+            "mean": 98.36,
+            "max": 100.8
+          },
+          "process_rss_mb": {
+            "mean": 4193.85,
+            "max": 4215.66
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 60,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "translate",
+        "concurrency": 2,
+        "duration_s": 45.0,
+        "wall_s": 45.953,
+        "requests": 67,
+        "successful": 67,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 67
+        },
+        "latency_ms": {
+          "count": 67,
+          "mean": 1364.73,
+          "p50": 1421.6,
+          "p95": 1933.52,
+          "p99": 2004.49,
+          "min": 543.93,
+          "max": 2009.8
+        },
+        "all_latency_ms": {
+          "count": 67,
+          "mean": 1364.73,
+          "p50": 1421.6,
+          "p95": 1933.52,
+          "p99": 2004.49,
+          "min": 543.93,
+          "max": 2009.8
+        },
+        "throughput_rps": 1.458,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 43,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 94.0,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7429.77,
+            "max": 7614.0
+          },
+          "gpu_temperature_c": {
+            "mean": 69.17,
+            "max": 71.0
+          },
+          "host_memory_percent": {
+            "mean": 30.83,
+            "max": 31.3
+          },
+          "process_cpu_percent": {
+            "mean": 99.5,
+            "max": 101.5
+          },
+          "process_rss_mb": {
+            "mean": 4280.02,
+            "max": 4348.24
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 67,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "translate",
+        "concurrency": 4,
+        "duration_s": 45.0,
+        "wall_s": 48.031,
+        "requests": 68,
+        "successful": 68,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 68
+        },
+        "latency_ms": {
+          "count": 68,
+          "mean": 2748.36,
+          "p50": 2865.89,
+          "p95": 3328.45,
+          "p99": 3365.48,
+          "min": 495.18,
+          "max": 3408.16
+        },
+        "all_latency_ms": {
+          "count": 68,
+          "mean": 2748.36,
+          "p50": 2865.89,
+          "p95": 3328.45,
+          "p99": 3365.48,
+          "min": 495.18,
+          "max": 3408.16
+        },
+        "throughput_rps": 1.416,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 45,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 91.71,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7398.64,
+            "max": 7484.0
+          },
+          "gpu_temperature_c": {
+            "mean": 70.01,
+            "max": 71.4
+          },
+          "host_memory_percent": {
+            "mean": 31.99,
+            "max": 32.5
+          },
+          "process_cpu_percent": {
+            "mean": 99.5,
+            "max": 101.6
+          },
+          "process_rss_mb": {
+            "mean": 4429.89,
+            "max": 4504.9
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 68,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "translate",
+        "concurrency": 8,
+        "duration_s": 45.0,
+        "wall_s": 50.006,
+        "requests": 71,
+        "successful": 71,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 71
+        },
+        "latency_ms": {
+          "count": 71,
+          "mean": 5396.31,
+          "p50": 5628.98,
+          "p95": 6334.9,
+          "p99": 6424.29,
+          "min": 542.4,
+          "max": 6483.14
+        },
+        "all_latency_ms": {
+          "count": 71,
+          "mean": 5396.31,
+          "p50": 5628.98,
+          "p95": 6334.9,
+          "p99": 6424.29,
+          "min": 542.4,
+          "max": 6483.14
+        },
+        "throughput_rps": 1.42,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 47,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 92.34,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7380.74,
+            "max": 7413.0
+          },
+          "gpu_temperature_c": {
+            "mean": 70.24,
+            "max": 71.4
+          },
+          "host_memory_percent": {
+            "mean": 32.92,
+            "max": 33.5
+          },
+          "process_cpu_percent": {
+            "mean": 99.1,
+            "max": 101.9
+          },
+          "process_rss_mb": {
+            "mean": 4584.88,
+            "max": 4661.61
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 71,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      }
+    ],
+    "asr": [
+      {
+        "name": "asr",
+        "concurrency": 1,
+        "duration_s": 45.0,
+        "wall_s": 45.232,
+        "requests": 16,
+        "successful": 16,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 16
+        },
+        "latency_ms": {
+          "count": 16,
+          "mean": 2825.93,
+          "p50": 2676.45,
+          "p95": 4047.52,
+          "p99": 4111.79,
+          "min": 2146.92,
+          "max": 4127.86
+        },
+        "all_latency_ms": {
+          "count": 16,
+          "mean": 2825.93,
+          "p50": 2676.45,
+          "p95": 4047.52,
+          "p99": 4111.79,
+          "min": 2146.92,
+          "max": 4127.86
+        },
+        "throughput_rps": 0.354,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 43,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 92.53,
+            "max": 99.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7459.3,
+            "max": 7560.0
+          },
+          "gpu_temperature_c": {
+            "mean": 64.48,
+            "max": 67.9
+          },
+          "host_memory_percent": {
+            "mean": 34.0,
+            "max": 34.3
+          },
+          "process_cpu_percent": {
+            "mean": 99.37,
+            "max": 110.7
+          },
+          "process_rss_mb": {
+            "mean": 4718.94,
+            "max": 4748.21
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 16,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "asr",
+        "concurrency": 2,
+        "duration_s": 45.0,
+        "wall_s": 47.582,
+        "requests": 18,
+        "successful": 18,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 18
+        },
+        "latency_ms": {
+          "count": 18,
+          "mean": 5152.57,
+          "p50": 4964.88,
+          "p95": 6261.64,
+          "p99": 6354.47,
+          "min": 2319.81,
+          "max": 6377.67
+        },
+        "all_latency_ms": {
+          "count": 18,
+          "mean": 5152.57,
+          "p50": 4964.88,
+          "p95": 6261.64,
+          "p99": 6354.47,
+          "min": 2319.81,
+          "max": 6377.67
+        },
+        "throughput_rps": 0.378,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 45,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 91.6,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7393.56,
+            "max": 7466.0
+          },
+          "gpu_temperature_c": {
+            "mean": 62.9,
+            "max": 66.5
+          },
+          "host_memory_percent": {
+            "mean": 34.11,
+            "max": 34.4
+          },
+          "process_cpu_percent": {
+            "mean": 100.3,
+            "max": 115.0
+          },
+          "process_rss_mb": {
+            "mean": 4738.62,
+            "max": 4753.92
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 18,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "asr",
+        "concurrency": 4,
+        "duration_s": 45.0,
+        "wall_s": 53.911,
+        "requests": 21,
+        "successful": 21,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 21
+        },
+        "latency_ms": {
+          "count": 21,
+          "mean": 9494.61,
+          "p50": 10249.28,
+          "p95": 11343.41,
+          "p99": 11903.35,
+          "min": 2401.01,
+          "max": 12043.34
+        },
+        "all_latency_ms": {
+          "count": 21,
+          "mean": 9494.61,
+          "p50": 10249.28,
+          "p95": 11343.41,
+          "p99": 11903.35,
+          "min": 2401.01,
+          "max": 12043.34
+        },
+        "throughput_rps": 0.39,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 51,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 91.73,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7378.14,
+            "max": 7400.0
+          },
+          "gpu_temperature_c": {
+            "mean": 62.96,
+            "max": 66.6
+          },
+          "host_memory_percent": {
+            "mean": 34.35,
+            "max": 34.6
+          },
+          "process_cpu_percent": {
+            "mean": 99.98,
+            "max": 120.2
+          },
+          "process_rss_mb": {
+            "mean": 4746.55,
+            "max": 4758.17
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 21,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      }
+    ],
+    "ocr": [
+      {
+        "name": "ocr",
+        "concurrency": 1,
+        "duration_s": 45.0,
+        "wall_s": 45.322,
+        "requests": 35,
+        "successful": 35,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 35
+        },
+        "latency_ms": {
+          "count": 35,
+          "mean": 1294.33,
+          "p50": 956.35,
+          "p95": 2256.06,
+          "p99": 2348.01,
+          "min": 667.81,
+          "max": 2365.94
+        },
+        "all_latency_ms": {
+          "count": 35,
+          "mean": 1294.33,
+          "p50": 956.35,
+          "p95": 2256.06,
+          "p99": 2348.01,
+          "min": 667.81,
+          "max": 2365.94
+        },
+        "throughput_rps": 0.772,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 39,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 40.97,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7396.56,
+            "max": 7457.0
+          },
+          "gpu_temperature_c": {
+            "mean": 60.11,
+            "max": 64.7
+          },
+          "host_memory_percent": {
+            "mean": 35.69,
+            "max": 38.3
+          },
+          "process_cpu_percent": {
+            "mean": 1616.84,
+            "max": 2506.7
+          },
+          "process_rss_mb": {
+            "mean": 4788.04,
+            "max": 5150.82
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 35,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "ocr",
+        "concurrency": 2,
+        "duration_s": 45.0,
+        "wall_s": 46.084,
+        "requests": 46,
+        "successful": 46,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 46
+        },
+        "latency_ms": {
+          "count": 46,
+          "mean": 1992.31,
+          "p50": 2111.72,
+          "p95": 3087.2,
+          "p99": 3115.61,
+          "min": 847.86,
+          "max": 3122.86
+        },
+        "all_latency_ms": {
+          "count": 46,
+          "mean": 1992.31,
+          "p50": 2111.72,
+          "p95": 3087.2,
+          "p99": 3115.61,
+          "min": 847.86,
+          "max": 3122.86
+        },
+        "throughput_rps": 0.998,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 38,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 51.34,
+            "max": 90.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7435.32,
+            "max": 7507.0
+          },
+          "gpu_temperature_c": {
+            "mean": 61.54,
+            "max": 65.5
+          },
+          "host_memory_percent": {
+            "mean": 37.38,
+            "max": 41.6
+          },
+          "process_cpu_percent": {
+            "mean": 2582.52,
+            "max": 3020.3
+          },
+          "process_rss_mb": {
+            "mean": 4981.58,
+            "max": 5575.2
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 46,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "ocr",
+        "concurrency": 4,
+        "duration_s": 45.0,
+        "wall_s": 47.128,
+        "requests": 51,
+        "successful": 51,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 51
+        },
+        "latency_ms": {
+          "count": 51,
+          "mean": 3623.36,
+          "p50": 3640.09,
+          "p95": 4984.65,
+          "p99": 5133.76,
+          "min": 1022.45,
+          "max": 5155.04
+        },
+        "all_latency_ms": {
+          "count": 51,
+          "mean": 3623.36,
+          "p50": 3640.09,
+          "p95": 4984.65,
+          "p99": 5133.76,
+          "min": 1022.45,
+          "max": 5155.04
+        },
+        "throughput_rps": 1.082,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 38,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 58.32,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7438.76,
+            "max": 7485.0
+          },
+          "gpu_temperature_c": {
+            "mean": 61.85,
+            "max": 65.5
+          },
+          "host_memory_percent": {
+            "mean": 39.01,
+            "max": 40.3
+          },
+          "process_cpu_percent": {
+            "mean": 2785.91,
+            "max": 3064.9
+          },
+          "process_rss_mb": {
+            "mean": 5185.91,
+            "max": 5395.84
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 51,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      }
+    ],
+    "pocket_tts": [
+      {
+        "name": "pocket_tts",
+        "concurrency": 1,
+        "duration_s": 45.0,
+        "wall_s": 45.248,
+        "requests": 58,
+        "successful": 58,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 58
+        },
+        "latency_ms": {
+          "count": 58,
+          "mean": 779.62,
+          "p50": 739.16,
+          "p95": 963.59,
+          "p99": 1153.28,
+          "min": 580.53,
+          "max": 1387.61
+        },
+        "all_latency_ms": {
+          "count": 58,
+          "mean": 779.62,
+          "p50": 739.16,
+          "p95": 963.59,
+          "p99": 1153.28,
+          "min": 580.53,
+          "max": 1387.61
+        },
+        "throughput_rps": 1.282,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 29,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 10.07,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7365.86,
+            "max": 7444.0
+          },
+          "gpu_temperature_c": {
+            "mean": 54.1,
+            "max": 64.9
+          },
+          "host_memory_percent": {
+            "mean": 37.83,
+            "max": 39.0
+          },
+          "process_cpu_percent": {
+            "mean": 146.93,
+            "max": 150.5
+          },
+          "process_rss_mb": {
+            "mean": 5127.99,
+            "max": 5138.79
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 58
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "pocket_tts",
+        "concurrency": 2,
+        "duration_s": 45.0,
+        "wall_s": 46.513,
+        "requests": 61,
+        "successful": 61,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 61
+        },
+        "latency_ms": {
+          "count": 61,
+          "mean": 1509.12,
+          "p50": 1471.63,
+          "p95": 1847.26,
+          "p99": 1886.78,
+          "min": 926.56,
+          "max": 1912.17
+        },
+        "all_latency_ms": {
+          "count": 61,
+          "mean": 1509.12,
+          "p50": 1471.63,
+          "p95": 1847.26,
+          "p99": 1886.78,
+          "min": 926.56,
+          "max": 1912.17
+        },
+        "throughput_rps": 1.311,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 30,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 6.77,
+            "max": 18.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7317.6,
+            "max": 7326.0
+          },
+          "gpu_temperature_c": {
+            "mean": 51.42,
+            "max": 52.5
+          },
+          "host_memory_percent": {
+            "mean": 37.43,
+            "max": 37.6
+          },
+          "process_cpu_percent": {
+            "mean": 146.75,
+            "max": 151.3
+          },
+          "process_rss_mb": {
+            "mean": 5166.9,
+            "max": 5174.72
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 61
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "pocket_tts",
+        "concurrency": 4,
+        "duration_s": 45.0,
+        "wall_s": 46.44,
+        "requests": 62,
+        "successful": 62,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 62
+        },
+        "latency_ms": {
+          "count": 62,
+          "mean": 2949.89,
+          "p50": 2970.48,
+          "p95": 3165.55,
+          "p99": 3171.89,
+          "min": 2177.99,
+          "max": 3172.94
+        },
+        "all_latency_ms": {
+          "count": 62,
+          "mean": 2949.89,
+          "p50": 2970.48,
+          "p95": 3165.55,
+          "p99": 3171.89,
+          "min": 2177.99,
+          "max": 3172.94
+        },
+        "throughput_rps": 1.335,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 28,
+          "health_failures": 1,
+          "gpu_utilization_percent": {
+            "mean": 8.75,
+            "max": 19.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7313.96,
+            "max": 7317.0
+          },
+          "gpu_temperature_c": {
+            "mean": 50.96,
+            "max": 52.1
+          },
+          "host_memory_percent": {
+            "mean": 37.57,
+            "max": 37.8
+          },
+          "process_cpu_percent": {
+            "mean": 146.38,
+            "max": 151.8
+          },
+          "process_rss_mb": {
+            "mean": 5187.84,
+            "max": 5195.96
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 62
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      }
+    ],
+    "edge_tts": [
+      {
+        "name": "edge_tts",
+        "concurrency": 1,
+        "duration_s": 30.0,
+        "wall_s": 34.189,
+        "requests": 20,
+        "successful": 19,
+        "success_rate_percent": 95.0,
+        "errors": 1,
+        "error_rate_percent": 5.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 19,
+          "500": 1
+        },
+        "latency_ms": {
+          "count": 19,
+          "mean": 1646.82,
+          "p50": 832.75,
+          "p95": 8617.54,
+          "p99": 8975.88,
+          "min": 650.71,
+          "max": 9065.47
+        },
+        "all_latency_ms": {
+          "count": 20,
+          "mean": 1708.0,
+          "p50": 833.62,
+          "p95": 8592.66,
+          "p99": 8970.91,
+          "min": 650.71,
+          "max": 9065.47
+        },
+        "throughput_rps": 0.585,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [
+          "{\"detail\":\"TTS synthesis failed: No audio was received. Please verify that your parameters are correct.\"}"
+        ],
+        "resources": {
+          "samples": 33,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 7.73,
+            "max": 20.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7385.36,
+            "max": 7395.0
+          },
+          "gpu_temperature_c": {
+            "mean": 50.76,
+            "max": 51.5
+          },
+          "host_memory_percent": {
+            "mean": 37.73,
+            "max": 37.9
+          },
+          "process_cpu_percent": {
+            "mean": 1.04,
+            "max": 3.7
+          },
+          "process_rss_mb": {
+            "mean": 5195.95,
+            "max": 5195.99
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 19
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "edge_tts",
+        "concurrency": 2,
+        "duration_s": 30.0,
+        "wall_s": 30.582,
+        "requests": 71,
+        "successful": 71,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 71
+        },
+        "latency_ms": {
+          "count": 71,
+          "mean": 858.17,
+          "p50": 835.36,
+          "p95": 1139.83,
+          "p99": 1355.22,
+          "min": 596.22,
+          "max": 1584.25
+        },
+        "all_latency_ms": {
+          "count": 71,
+          "mean": 858.17,
+          "p50": 835.36,
+          "p95": 1139.83,
+          "p99": 1355.22,
+          "min": 596.22,
+          "max": 1584.25
+        },
+        "throughput_rps": 2.322,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 29,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 7.03,
+            "max": 19.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7388.38,
+            "max": 7395.0
+          },
+          "gpu_temperature_c": {
+            "mean": 50.51,
+            "max": 51.3
+          },
+          "host_memory_percent": {
+            "mean": 37.75,
+            "max": 37.9
+          },
+          "process_cpu_percent": {
+            "mean": 3.65,
+            "max": 14.4
+          },
+          "process_rss_mb": {
+            "mean": 5196.32,
+            "max": 5196.59
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 0,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 71
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      }
+    ],
+    "mixed": [
+      {
+        "name": "mixed",
+        "concurrency": 4,
+        "duration_s": 60.0,
+        "wall_s": 61.847,
+        "requests": 74,
+        "successful": 74,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 74
+        },
+        "latency_ms": {
+          "count": 74,
+          "mean": 3287.67,
+          "p50": 3118.42,
+          "p95": 6213.92,
+          "p99": 7051.97,
+          "min": 698.96,
+          "max": 7454.17
+        },
+        "all_latency_ms": {
+          "count": 74,
+          "mean": 3287.67,
+          "p50": 3118.42,
+          "p95": 6213.92,
+          "p99": 7051.97,
+          "min": 698.96,
+          "max": 7454.17
+        },
+        "throughput_rps": 1.197,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 57,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 92.53,
+            "max": 99.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7441.65,
+            "max": 7546.0
+          },
+          "gpu_temperature_c": {
+            "mean": 63.18,
+            "max": 68.1
+          },
+          "host_memory_percent": {
+            "mean": 38.96,
+            "max": 40.2
+          },
+          "process_cpu_percent": {
+            "mean": 299.28,
+            "max": 1765.0
+          },
+          "process_rss_mb": {
+            "mean": 5265.79,
+            "max": 5315.92
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 61,
+          "phoasr": 6,
+          "rapidocr": 5,
+          "tts": 2
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "mixed",
+        "concurrency": 8,
+        "duration_s": 60.0,
+        "wall_s": 64.389,
+        "requests": 73,
+        "successful": 73,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 73
+        },
+        "latency_ms": {
+          "count": 73,
+          "mean": 6852.55,
+          "p50": 6331.69,
+          "p95": 12133.19,
+          "p99": 12902.81,
+          "min": 785.88,
+          "max": 12929.59
+        },
+        "all_latency_ms": {
+          "count": 73,
+          "mean": 6852.55,
+          "p50": 6331.69,
+          "p95": 12133.19,
+          "p99": 12902.81,
+          "min": 785.88,
+          "max": 12929.59
+        },
+        "throughput_rps": 1.134,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 59,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 92.88,
+            "max": 99.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7458.63,
+            "max": 7522.0
+          },
+          "gpu_temperature_c": {
+            "mean": 66.44,
+            "max": 68.7
+          },
+          "host_memory_percent": {
+            "mean": 40.18,
+            "max": 42.6
+          },
+          "process_cpu_percent": {
+            "mean": 335.03,
+            "max": 2854.3
+          },
+          "process_rss_mb": {
+            "mean": 5440.83,
+            "max": 5806.15
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 54,
+          "phoasr": 9,
+          "rapidocr": 6,
+          "tts": 4
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      }
+    ]
+  },
+  "stress": {
+    "levels": [
+      {
+        "name": "translate_stress",
+        "concurrency": 8,
+        "duration_s": 60.0,
+        "wall_s": 65.521,
+        "requests": 97,
+        "successful": 97,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 97
+        },
+        "latency_ms": {
+          "count": 97,
+          "mean": 5182.04,
+          "p50": 5257.18,
+          "p95": 6282.43,
+          "p99": 6527.8,
+          "min": 691.63,
+          "max": 6631.32
+        },
+        "all_latency_ms": {
+          "count": 97,
+          "mean": 5182.04,
+          "p50": 5257.18,
+          "p95": 6282.43,
+          "p99": 6527.8,
+          "min": 691.63,
+          "max": 6631.32
+        },
+        "throughput_rps": 1.48,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 62,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 92.87,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7460.11,
+            "max": 7499.0
+          },
+          "gpu_temperature_c": {
+            "mean": 69.66,
+            "max": 71.7
+          },
+          "host_memory_percent": {
+            "mean": 40.66,
+            "max": 41.5
+          },
+          "process_cpu_percent": {
+            "mean": 99.28,
+            "max": 101.7
+          },
+          "process_rss_mb": {
+            "mean": 5622.21,
+            "max": 5750.49
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 97,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "translate_stress",
+        "concurrency": 16,
+        "duration_s": 60.0,
+        "wall_s": 70.963,
+        "requests": 108,
+        "successful": 108,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 108
+        },
+        "latency_ms": {
+          "count": 108,
+          "mean": 9729.64,
+          "p50": 10675.03,
+          "p95": 11451.09,
+          "p99": 11564.59,
+          "min": 616.57,
+          "max": 11594.29
+        },
+        "all_latency_ms": {
+          "count": 108,
+          "mean": 9729.64,
+          "p50": 10675.03,
+          "p95": 11451.09,
+          "p99": 11564.59,
+          "min": 616.57,
+          "max": 11594.29
+        },
+        "throughput_rps": 1.522,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 67,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 92.04,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7457.28,
+            "max": 7492.0
+          },
+          "gpu_temperature_c": {
+            "mean": 70.58,
+            "max": 71.5
+          },
+          "host_memory_percent": {
+            "mean": 42.59,
+            "max": 43.6
+          },
+          "process_cpu_percent": {
+            "mean": 98.95,
+            "max": 101.8
+          },
+          "process_rss_mb": {
+            "mean": 5922.77,
+            "max": 6078.02
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 108,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "translate_stress",
+        "concurrency": 32,
+        "duration_s": 60.0,
+        "wall_s": 80.315,
+        "requests": 129,
+        "successful": 129,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 129
+        },
+        "latency_ms": {
+          "count": 129,
+          "mean": 17413.61,
+          "p50": 19622.29,
+          "p95": 20821.73,
+          "p99": 21280.8,
+          "min": 638.95,
+          "max": 21345.49
+        },
+        "all_latency_ms": {
+          "count": 129,
+          "mean": 17413.61,
+          "p50": 19622.29,
+          "p95": 20821.73,
+          "p99": 21280.8,
+          "min": 638.95,
+          "max": 21345.49
+        },
+        "throughput_rps": 1.606,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 75,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 92.41,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7467.09,
+            "max": 7644.0
+          },
+          "gpu_temperature_c": {
+            "mean": 71.2,
+            "max": 72.6
+          },
+          "host_memory_percent": {
+            "mean": 44.82,
+            "max": 46.1
+          },
+          "process_cpu_percent": {
+            "mean": 99.04,
+            "max": 101.6
+          },
+          "process_rss_mb": {
+            "mean": 6286.06,
+            "max": 6478.76
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 129,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null
+      },
+      {
+        "name": "translate_stress",
+        "concurrency": 64,
+        "duration_s": 60.0,
+        "wall_s": 101.43,
+        "requests": 149,
+        "successful": 149,
+        "success_rate_percent": 100.0,
+        "errors": 0,
+        "error_rate_percent": 0.0,
+        "timeouts": 0,
+        "timeout_rate_percent": 0.0,
+        "status_counts": {
+          "200": 149
+        },
+        "latency_ms": {
+          "count": 149,
+          "mean": 34602.76,
+          "p50": 42361.87,
+          "p95": 45367.7,
+          "p99": 45680.24,
+          "min": 788.12,
+          "max": 45716.42
+        },
+        "all_latency_ms": {
+          "count": 149,
+          "mean": 34602.76,
+          "p50": 42361.87,
+          "p95": 45367.7,
+          "p99": 45680.24,
+          "min": 788.12,
+          "max": 45716.42
+        },
+        "throughput_rps": 1.469,
+        "aborted": false,
+        "abort_reasons": [],
+        "error_samples": [],
+        "resources": {
+          "samples": 95,
+          "health_failures": 0,
+          "gpu_utilization_percent": {
+            "mean": 93.22,
+            "max": 98.0
+          },
+          "gpu_memory_used_mb": {
+            "mean": 7429.63,
+            "max": 7667.0
+          },
+          "gpu_temperature_c": {
+            "mean": 70.74,
+            "max": 72.5
+          },
+          "host_memory_percent": {
+            "mean": 47.48,
+            "max": 49.1
+          },
+          "process_cpu_percent": {
+            "mean": 99.27,
+            "max": 102.2
+          },
+          "process_rss_mb": {
+            "mean": 6703.85,
+            "max": 6928.58
+          },
+          "app_vram_used_mb": {
+            "mean": 1732.0,
+            "max": 1732.0
+          }
+        },
+        "metrics_delta": {
+          "gemma": 145,
+          "phoasr": 0,
+          "rapidocr": 0,
+          "tts": 0
+        },
+        "metrics_before_error": null,
+        "metrics_after_error": null,
+        "breakpoint": true
+      }
+    ],
+    "boundary": [
+      {
+        "name": "translate_2000_chars",
+        "status": 200,
+        "ok": true,
+        "latency_ms": 12034.91,
+        "timed_out": false,
+        "error": null
+      },
+      {
+        "name": "translate_8000_chars",
+        "status": 200,
+        "ok": true,
+        "latency_ms": 12989.28,
+        "timed_out": false,
+        "error": null
+      },
+      {
+        "name": "asr_near_30s",
+        "status": 200,
+        "ok": true,
+        "latency_ms": 6622.01,
+        "timed_out": false,
+        "error": null
+      },
+      {
+        "name": "ocr_1500px_noise",
+        "status": 200,
+        "ok": true,
+        "latency_ms": 940.32,
+        "timed_out": false,
+        "error": null
+      },
+      {
+        "name": "tts_600_chars",
+        "status": 200,
+        "ok": true,
+        "latency_ms": 53573.79,
+        "timed_out": false,
+        "error": null
+      }
+    ]
+  },
+  "websocket": [
+    {
+      "sessions": 2,
+      "successful": 2,
+      "success_rate_percent": 100.0,
+      "wall_s": 14.174,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 2,
+          "mean": 4855.18,
+          "p50": 4855.18,
+          "p95": 5498.8,
+          "p99": 5556.01,
+          "min": 4140.05,
+          "max": 5570.31
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 1,
+          "mean": 4401.26,
+          "p50": 4401.26,
+          "p95": 4401.26,
+          "p99": 4401.26,
+          "min": 4401.26,
+          "max": 4401.26
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 2,
+          "mean": 5490.84,
+          "p50": 5490.84,
+          "p95": 5865.92,
+          "p99": 5899.26,
+          "min": 5074.08,
+          "max": 5907.6
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 2,
+          "mean": 6223.48,
+          "p50": 6223.48,
+          "p95": 6636.89,
+          "p99": 6673.64,
+          "min": 5764.13,
+          "max": 6682.83
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 14154.32,
+          "speech_end_to_asr_final_ms": 5570.31,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": 5907.6,
+          "speech_end_to_first_tts_ms": 6682.83,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 12421.01,
+          "speech_end_to_asr_final_ms": 4140.05,
+          "speech_end_to_first_delta_ms": 4401.26,
+          "speech_end_to_trans_final_ms": 5074.08,
+          "speech_end_to_first_tts_ms": 5764.13,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        }
+      ]
+    },
+    {
+      "sessions": 4,
+      "successful": 1,
+      "success_rate_percent": 25.0,
+      "wall_s": 38.185,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 1,
+          "mean": 2328.29,
+          "p50": 2328.29,
+          "p95": 2328.29,
+          "p99": 2328.29,
+          "min": 2328.29,
+          "max": 2328.29
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 1,
+          "mean": 2375.67,
+          "p50": 2375.67,
+          "p95": 2375.67,
+          "p99": 2375.67,
+          "min": 2375.67,
+          "max": 2375.67
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 1,
+          "mean": 3187.73,
+          "p50": 3187.73,
+          "p95": 3187.73,
+          "p99": 3187.73,
+          "min": 3187.73,
+          "max": 3187.73
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 1,
+          "mean": 4113.27,
+          "p50": 4113.27,
+          "p95": 4113.27,
+          "p99": 4113.27,
+          "min": 4113.27,
+          "max": 4113.27
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 38185.12,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 10788.3,
+          "speech_end_to_asr_final_ms": 2328.29,
+          "speech_end_to_first_delta_ms": 2375.67,
+          "speech_end_to_trans_final_ms": 3187.73,
+          "speech_end_to_first_tts_ms": 4113.27,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 36776.99,
+          "speech_end_to_asr_final_ms": 19817.57,
+          "speech_end_to_first_delta_ms": 24782.9,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38084.28,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        }
+      ]
+    },
+    {
+      "sessions": 8,
+      "successful": 0,
+      "success_rate_percent": 0.0,
+      "wall_s": 38.69,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 38186.92,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 37482.03,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 36773.82,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38085.21,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38688.46,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38185.41,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 37480.85,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 36772.87,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        }
+      ]
+    }
+  ],
+  "recovery": {
+    "health_ok": true,
+    "health": {
+      "status": "ok",
+      "device": "cuda",
+      "vram": {
+        "used_mb": 1732.0,
+        "free_mb": 6391.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 1481.1
+      },
+      "vram_allocated_mb": 1481.1,
+      "vram_total_mb": 8123.8,
+      "models_loaded": {
+        "asr": true,
+        "translation": true,
+        "ocr": true,
+        "tts_pocket": true
+      }
+    },
+    "translate_ok": true,
+    "translate_status": 200,
+    "translate_latency_ms": 16331.24,
+    "translate_error": null,
+    "metrics": {
+      "model_status": {
+        "device": "cuda",
+        "started": true,
+        "models_loaded": {
+          "asr": true,
+          "translation": true,
+          "ocr": true,
+          "tts_pocket": true
+        },
+        "load_errors": {}
+      },
+      "latency_metrics": {
+        "current_vram": {
+          "used_mb": 1732.0,
+          "free_mb": 6391.8,
+          "total_mb": 8123.8,
+          "allocated_mb": 1490.0
+        },
+        "cold_starts": {},
+        "warm_inferences": {
+          "gemma": {
+            "count": 1000,
+            "min_ms": 96.9,
+            "max_ms": 45707.6,
+            "avg_ms": 10380.1,
+            "last_ms": 16324.0
+          },
+          "tts": {
+            "count": 344,
+            "min_ms": 551.3,
+            "max_ms": 53548.2,
+            "avg_ms": 1037.5,
+            "last_ms": 918.4
+          },
+          "phoasr": {
+            "count": 118,
+            "min_ms": 283.2,
+            "max_ms": 19413.3,
+            "avg_ms": 4200.7,
+            "last_ms": 19413.3
+          },
+          "rapidocr": {
+            "count": 244,
+            "min_ms": 277.0,
+            "max_ms": 4064.3,
+            "avg_ms": 1251.9,
+            "last_ms": 626.7
+          }
+        },
+        "vram_snapshots": []
+      }
+    }
+  }
+}

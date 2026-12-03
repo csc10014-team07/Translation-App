@@ -1,0 +1,668 @@
+{
+  "timestamp": "2026-12-03T20:45:02+0700",
+  "base_url": "http://127.0.0.1:8000",
+  "server_pid": 25428,
+  "settings": {
+    "load_duration_s": 45.0,
+    "stress_duration_s": 60.0,
+    "request_timeout_s": 120.0,
+    "load_levels": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "stress_levels": [
+      8,
+      16,
+      32,
+      64
+    ],
+    "ws_levels": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "skip_edge": true
+  },
+  "preflight": {
+    "health": {
+      "status": "ok",
+      "device": "cuda",
+      "vram": {
+        "used_mb": 1014.0,
+        "free_mb": 7109.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 922.9
+      },
+      "vram_allocated_mb": 922.9,
+      "vram_total_mb": 8123.8,
+      "models_loaded": {
+        "asr": true,
+        "translation": true,
+        "ocr": true,
+        "tts_pocket": false
+      }
+    },
+    "gpu": {
+      "utilization_percent": 5.0,
+      "memory_used_mb": 6013.0,
+      "memory_total_mb": 8151.0,
+      "temperature_c": 49.3,
+      "power_w": 20.81
+    },
+    "host": {
+      "host_memory_percent": 15.8,
+      "host_memory_used_mb": 2512.8,
+      "process_cpu_percent": 0.0,
+      "process_rss_mb": 1703.48,
+      "process_threads": 214
+    },
+    "metrics": {
+      "model_status": {
+        "device": "cuda",
+        "started": true,
+        "models_loaded": {
+          "asr": true,
+          "translation": true,
+          "ocr": true,
+          "tts_pocket": false
+        },
+        "load_errors": {}
+      },
+      "latency_metrics": {
+        "current_vram": {
+          "used_mb": 1014.0,
+          "free_mb": 7109.8,
+          "total_mb": 8123.8,
+          "allocated_mb": 922.9
+        },
+        "cold_starts": {},
+        "warm_inferences": {},
+        "vram_snapshots": []
+      }
+    },
+    "server_pid": 25428
+  },
+  "warmup": {
+    "translate": {
+      "attempts": 2,
+      "successful": 2,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 976.24,
+          "error": null
+        },
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 214.82,
+          "error": null
+        }
+      ]
+    },
+    "asr": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 3319.1,
+          "error": null
+        }
+      ]
+    },
+    "ocr": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 1209.79,
+          "error": null
+        }
+      ]
+    },
+    "pocket_tts": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 4440.76,
+          "error": null
+        }
+      ]
+    },
+    "edge_tts": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 1480.04,
+          "error": null
+        }
+      ]
+    }
+  },
+  "websocket": [
+    {
+      "sessions": 1,
+      "successful": 1,
+      "success_rate_percent": 100.0,
+      "wall_s": 9.102,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 1,
+          "mean": 350.36,
+          "p50": 350.36,
+          "p95": 350.36,
+          "p99": 350.36,
+          "min": 350.36,
+          "max": 350.36
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 1,
+          "mean": 631.03,
+          "p50": 631.03,
+          "p95": 631.03,
+          "p99": 631.03,
+          "min": 631.03,
+          "max": 631.03
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 1,
+          "mean": 1624.6,
+          "p50": 1624.6,
+          "p95": 1624.6,
+          "p99": 1624.6,
+          "min": 1624.6,
+          "max": 1624.6
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 9083.45,
+          "speech_end_to_asr_final_ms": 350.36,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": 631.03,
+          "speech_end_to_first_tts_ms": 1624.6,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        }
+      ]
+    },
+    {
+      "sessions": 2,
+      "successful": 2,
+      "success_rate_percent": 100.0,
+      "wall_s": 8.843,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 2,
+          "mean": 283.57,
+          "p50": 283.57,
+          "p95": 400.59,
+          "p99": 410.99,
+          "min": 153.55,
+          "max": 413.59
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 1,
+          "mean": 187.51,
+          "p50": 187.51,
+          "p95": 187.51,
+          "p99": 187.51,
+          "min": 187.51,
+          "max": 187.51
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 2,
+          "mean": 509.2,
+          "p50": 509.2,
+          "p95": 651.0,
+          "p99": 663.61,
+          "min": 351.65,
+          "max": 666.76
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 2,
+          "mean": 1312.72,
+          "p50": 1312.72,
+          "p95": 1469.28,
+          "p99": 1483.19,
+          "min": 1138.78,
+          "max": 1486.67
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 8842.66,
+          "speech_end_to_asr_final_ms": 413.59,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": 666.76,
+          "speech_end_to_first_tts_ms": 1486.67,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 7787.96,
+          "speech_end_to_asr_final_ms": 153.55,
+          "speech_end_to_first_delta_ms": 187.51,
+          "speech_end_to_trans_final_ms": 351.65,
+          "speech_end_to_first_tts_ms": 1138.78,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        }
+      ]
+    },
+    {
+      "sessions": 4,
+      "successful": 4,
+      "success_rate_percent": 100.0,
+      "wall_s": 12.915,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 4,
+          "mean": 3587.85,
+          "p50": 3710.23,
+          "p95": 4374.56,
+          "p99": 4445.59,
+          "min": 2467.6,
+          "max": 4463.35
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 3,
+          "mean": 3346.89,
+          "p50": 3579.18,
+          "p95": 3924.76,
+          "p99": 3955.48,
+          "min": 2498.32,
+          "max": 3963.16
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 4,
+          "mean": 3988.68,
+          "p50": 4157.99,
+          "p95": 4682.64,
+          "p99": 4744.45,
+          "min": 2878.84,
+          "max": 4759.9
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 4,
+          "mean": 4775.51,
+          "p50": 4961.94,
+          "p95": 5475.37,
+          "p99": 5524.61,
+          "min": 3641.22,
+          "max": 5536.92
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 12914.89,
+          "speech_end_to_asr_final_ms": 4463.35,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": 4759.9,
+          "speech_end_to_first_tts_ms": 5536.92,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 10314.16,
+          "speech_end_to_asr_final_ms": 2467.6,
+          "speech_end_to_first_delta_ms": 2498.32,
+          "speech_end_to_trans_final_ms": 2878.84,
+          "speech_end_to_first_tts_ms": 3641.22,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 11093.87,
+          "speech_end_to_asr_final_ms": 3871.39,
+          "speech_end_to_first_delta_ms": 3963.16,
+          "speech_end_to_trans_final_ms": 4244.81,
+          "speech_end_to_first_tts_ms": 5126.57,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 12074.48,
+          "speech_end_to_asr_final_ms": 3549.07,
+          "speech_end_to_first_delta_ms": 3579.18,
+          "speech_end_to_trans_final_ms": 4071.17,
+          "speech_end_to_first_tts_ms": 4797.32,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        }
+      ]
+    },
+    {
+      "sessions": 8,
+      "successful": 8,
+      "success_rate_percent": 100.0,
+      "wall_s": 18.822,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 8,
+          "mean": 7006.08,
+          "p50": 7203.32,
+          "p95": 9571.08,
+          "p99": 9884.99,
+          "min": 3737.37,
+          "max": 9963.47
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 6,
+          "mean": 6585.52,
+          "p50": 6887.42,
+          "p95": 9341.7,
+          "p99": 9865.03,
+          "min": 3768.25,
+          "max": 9995.86
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 8,
+          "mean": 7437.96,
+          "p50": 7662.07,
+          "p95": 9911.56,
+          "p99": 10139.48,
+          "min": 4101.97,
+          "max": 10196.46
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 8,
+          "mean": 8182.49,
+          "p50": 8409.58,
+          "p95": 10651.88,
+          "p99": 10884.63,
+          "min": 4968.37,
+          "max": 10942.82
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 16493.76,
+          "speech_end_to_asr_final_ms": 7848.24,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": 8447.1,
+          "speech_end_to_first_tts_ms": 9118.81,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 11635.92,
+          "speech_end_to_asr_final_ms": 3737.37,
+          "speech_end_to_first_delta_ms": 3768.25,
+          "speech_end_to_trans_final_ms": 4101.97,
+          "speech_end_to_first_tts_ms": 4968.37,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 13841.24,
+          "speech_end_to_asr_final_ms": 6671.64,
+          "speech_end_to_first_delta_ms": 6701.57,
+          "speech_end_to_trans_final_ms": 7063.8,
+          "speech_end_to_first_tts_ms": 7880.98,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 15568.75,
+          "speech_end_to_asr_final_ms": 7044.87,
+          "speech_end_to_first_delta_ms": 7073.28,
+          "speech_end_to_trans_final_ms": 7527.95,
+          "speech_end_to_first_tts_ms": 8295.07,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 18820.92,
+          "speech_end_to_asr_final_ms": 9963.47,
+          "speech_end_to_first_delta_ms": 9995.86,
+          "speech_end_to_trans_final_ms": 10196.46,
+          "speech_end_to_first_tts_ms": 10942.82,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 2,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 17485.91,
+          "speech_end_to_asr_final_ms": 8842.37,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": 9382.47,
+          "speech_end_to_first_tts_ms": 10111.55,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 12285.13,
+          "speech_end_to_asr_final_ms": 4578.94,
+          "speech_end_to_first_delta_ms": 4594.92,
+          "speech_end_to_trans_final_ms": 4987.75,
+          "speech_end_to_first_tts_ms": 5618.24,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        },
+        {
+          "wall_ms": 14484.67,
+          "speech_end_to_asr_final_ms": 7361.76,
+          "speech_end_to_first_delta_ms": 7379.23,
+          "speech_end_to_trans_final_ms": 7796.18,
+          "speech_end_to_first_tts_ms": 8524.08,
+          "asr_final_seen": true,
+          "asr_final_after_speech_end": true,
+          "translation_seen": true,
+          "tts_seen": true,
+          "asr_segments": 1,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": true
+        }
+      ]
+    }
+  ],
+  "recovery": {
+    "health_ok": true,
+    "health": {
+      "status": "ok",
+      "device": "cuda",
+      "vram": {
+        "used_mb": 1728.0,
+        "free_mb": 6395.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 922.9
+      },
+      "vram_allocated_mb": 922.9,
+      "vram_total_mb": 8123.8,
+      "models_loaded": {
+        "asr": true,
+        "translation": true,
+        "ocr": true,
+        "tts_pocket": true
+      }
+    },
+    "translate_ok": true,
+    "translate_status": 200,
+    "translate_latency_ms": 269.56,
+    "translate_error": null,
+    "metrics": {
+      "model_status": {
+        "device": "cuda",
+        "started": true,
+        "models_loaded": {
+          "asr": true,
+          "translation": true,
+          "ocr": true,
+          "tts_pocket": true
+        },
+        "load_errors": {}
+      },
+      "latency_metrics": {
+        "current_vram": {
+          "used_mb": 1728.0,
+          "free_mb": 6395.8,
+          "total_mb": 8123.8,
+          "allocated_mb": 922.9
+        },
+        "cold_starts": {},
+        "warm_inferences": {
+          "gemma": {
+            "count": 19,
+            "min_ms": 198.0,
+            "max_ms": 952.3,
+            "avg_ms": 402.1,
+            "last_ms": 262.6
+          },
+          "phoasr": {
+            "count": 17,
+            "min_ms": 751.0,
+            "max_ms": 10364.4,
+            "avg_ms": 4860.8,
+            "last_ms": 10364.4
+          },
+          "rapidocr": {
+            "count": 1,
+            "min_ms": 942.1,
+            "max_ms": 942.1,
+            "avg_ms": 942.1,
+            "last_ms": 942.1
+          },
+          "tts": {
+            "count": 18,
+            "min_ms": 623.4,
+            "max_ms": 4409.9,
+            "avg_ms": 1013.8,
+            "last_ms": 739.8
+          }
+        },
+        "vram_snapshots": []
+      }
+    }
+  }
+}

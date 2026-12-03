@@ -1,0 +1,600 @@
+{
+  "timestamp": "2026-12-03T18:05:17.222445",
+  "summary": {
+    "asr": {
+      "status": "success",
+      "reason": null
+    }
+  },
+  "datasets": {
+    "asr": {
+      "source": "cache",
+      "cache_dir": "/mnt/d/Computational Thinking/Computational Thinking/Lab/Translation-App/backend/benchmarks/cache/fleurs_vi_vn_asr",
+      "requested_limit": 50,
+      "minimum_required": 100,
+      "dataset": "google/fleurs vi_vn test",
+      "license": "CC-BY-4.0",
+      "url": "https://huggingface.co/datasets/google/fleurs/resolve/main/data/vi_vn/audio/test.tar.gz",
+      "reference_verified": true,
+      "returned_samples": 50,
+      "available_samples": 100,
+      "meets_requirement": false
+    }
+  },
+  "details": {
+    "asr": {
+      "status": "success",
+      "samples_count": 50,
+      "scored_count": 50,
+      "references_verified": true,
+      "avg_wer_percent": 8.36,
+      "avg_cer_percent": 5.0,
+      "avg_rtf": 0.095,
+      "vram_before": {
+        "used_mb": 0.0,
+        "free_mb": 8123.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 0.0
+      },
+      "vram_after": {
+        "used_mb": 1732.0,
+        "free_mb": 6391.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 922.9
+      },
+      "items": [
+        {
+          "audio": "10057024225045006889.wav",
+          "duration_s": 11.34,
+          "inference_s": 3.424,
+          "rtf": 0.302,
+          "reference": "Văn hóa và bộ lạc cổ xưa đã bắt đầu giữ những con vật này để dễ lấy sữa, tóc, thịt, và da.",
+          "reference_verified": true,
+          "hypothesis": "Văn hóa và bộ lạc cổ xưa đã bắt đầu giữ những con vật này để dễ lấy sữa tóc thịt và da.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "10072308967409148015.wav",
+          "duration_s": 7.26,
+          "inference_s": 0.765,
+          "rtf": 0.105,
+          "reference": "Đối với Springboks, trận này đã giúp đội tuyển kết thúc chuỗi thua 5 trận liền.",
+          "reference_verified": true,
+          "hypothesis": "Đối với Springbook, trận này đã giúp đội tuyển kết thúc chuỗi thua 5 trận liền.",
+          "wer": 6.25,
+          "cer": 2.6
+        },
+        {
+          "audio": "10078277432407694754.wav",
+          "duration_s": 10.02,
+          "inference_s": 0.891,
+          "rtf": 0.089,
+          "reference": "Nó cũng tấn công mọi thứ trong nước; ngay cả khủng long khổng lồ như T. rex cũng không phải là đối thủ với nó.",
+          "reference_verified": true,
+          "hypothesis": "Nó cũng tấn công mọi thứ trong nước, ngay cả khủng long khổng lồ như TV, cũng không phải là đối thủ với nó.",
+          "wer": 8.0,
+          "cer": 3.74
+        },
+        {
+          "audio": "10093159547857080890.wav",
+          "duration_s": 11.16,
+          "inference_s": 0.846,
+          "rtf": 0.076,
+          "reference": "Số người có mặt quá lớn nên việc mọi người tới được nơi tổ chức lễ tang tại Quảng trường Thánh Peter là không thể.",
+          "reference_verified": true,
+          "hypothesis": "Số người có mặt quá lớn nên việc mọi người tới được nơi tổ chức lễ tang tại Quảng trường Thánh Peter là không thể.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "1015279164912843543.wav",
+          "duration_s": 14.88,
+          "inference_s": 1.296,
+          "rtf": 0.087,
+          "reference": "Châu Âu là lục địa tương đối nhỏ nhưng có nhiều quốc gia độc lập. Thông thường, việc đi qua nhiều quốc gia đồng nghĩa với việc phải xin thị thực và xét hộ chiếu nhiều lần.",
+          "reference_verified": true,
+          "hypothesis": "Châu Âu là lục địa tương đối nhỏ nhưng có nhiều quốc gia độc lập. Thông thường, việc đi qua nhiều quốc gia đồng nghĩa với việc phải xin thị thực và xét hộ chiếu nhiều lần.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "1015563747297542961.wav",
+          "duration_s": 10.02,
+          "inference_s": 0.859,
+          "rtf": 0.086,
+          "reference": "Mọi danh từ, kế bên từ Sie dành cho bạn, luôn bắt đầu bằng một chữ viết hoa, ngay cả khi ở giữa câu.",
+          "reference_verified": true,
+          "hypothesis": "Mọi danh từ kế bên từ C dành cho bạn luôn bắt đầu bằng một chữ viết hoa ngay cả khi ở dưới câu.",
+          "wer": 8.33,
+          "cer": 7.29
+        },
+        {
+          "audio": "10169179696365895477.wav",
+          "duration_s": 22.56,
+          "inference_s": 1.894,
+          "rtf": 0.084,
+          "reference": "Thông báo thông thường trong khu Metro chỉ được phát bằng tiếng Catalunya tuy nhiên với những sự cố bất ngờ thì thông báo sẽ được thực hiên qua hệ thống tự động bằng nhiều thứ tiếng gồm tiếng Tây Ban Nha, tiếng Anh, tiếng Pháp, tiếng Ả rập và tiếng Nhật.",
+          "reference_verified": true,
+          "hypothesis": "Thông báo thông thường trong khu Metro chỉ được phát bằng tiếng Catalan, tuy nhiên với những sự cố bất ngờ thì thông báo sẽ được khiêng qua hệ thống tự động. Hơn nhiều thứ tiếng gồm tiếng Tây Ban Nha, tiếng Anh, tiếng Pháp, tiếng Ả Rập và tiếng Nhật.",
+          "wer": 7.69,
+          "cer": 4.8
+        },
+        {
+          "audio": "10185666587391780903.wav",
+          "duration_s": 8.4,
+          "inference_s": 0.879,
+          "rtf": 0.105,
+          "reference": "Các nguyên tố như canxi và kali được coi là kim loại. Dĩ nhiên, cũng có các kim loại như vàng và bạc.",
+          "reference_verified": true,
+          "hypothesis": "Các nguyên tố như canxi và cali được coi là kim loại, dĩ nhiên cũng có các kim loại như vàng và bạc.",
+          "wer": 4.35,
+          "cer": 1.02
+        },
+        {
+          "audio": "10188670312101823236.wav",
+          "duration_s": 13.74,
+          "inference_s": 1.068,
+          "rtf": 0.078,
+          "reference": "Hồ sơ, theo vụ rò rỉ, sẽ nhắc tới xung đột biên giới, điều Palestine muốn dựa trên đường biên giới trước cuộc Chiến tranh Trung Đông 1967.",
+          "reference_verified": true,
+          "hypothesis": "Hồ sơ theo dõi và gửi sẽ nhắc tới xung đột biên giới Điều, ballet, muốn dựa trên đường biên giới trước cuộc chiến tranh Trung Đông",
+          "wer": 17.86,
+          "cer": 14.18
+        },
+        {
+          "audio": "1020360004532126324.wav",
+          "duration_s": 16.38,
+          "inference_s": 1.556,
+          "rtf": 0.095,
+          "reference": "Trung Hoa cổ đại có một cách thức độc đáo để trình bày những niên đại khác nhau; mỗi một giai đoạn của Trung Hoa hoặc mỗi một gia tộc từng nắm giữ quyền lực tương ứng với một triều đại khác nhau.",
+          "reference_verified": true,
+          "hypothesis": "Chung Hoa cổ đại có một cách thức độc đáo để trình bày những liên đại khác nhau, mỗi một giai đoạn của Chung Hoa hoặc mỗi một gia tộc từng nắm giữ quyền lực tương ứng với một triều đại khác nhau.",
+          "wer": 6.98,
+          "cer": 2.59
+        },
+        {
+          "audio": "10205789067921017036.wav",
+          "duration_s": 9.3,
+          "inference_s": 1.125,
+          "rtf": 0.121,
+          "reference": "Blog là công cụ kích thích sự hợp tác và khuyến khích học sinh mở rộng việc học tập ra ngoài khuôn khổ lớp học truyền thống.",
+          "reference_verified": true,
+          "hypothesis": "LO là công cụ kích thích sự hợp tác và khuyến khích học sinh mở rộng việc học tập ra ngoài, khuôn khổ lớp học truyền thống.",
+          "wer": 3.7,
+          "cer": 1.63
+        },
+        {
+          "audio": "10241630228065064831.wav",
+          "duration_s": 10.02,
+          "inference_s": 0.892,
+          "rtf": 0.089,
+          "reference": "Cụ thể, người ta cho rằng một người có thể phát hiện ai đó đang nói dối bằng việc giải nghĩa chính xác từng biểu hiện rất nhỏ.",
+          "reference_verified": true,
+          "hypothesis": "Cụ thể người ta cho rằng một người có thể phát hiện ai đó đang nói dối bằng việc dạy nghĩ chính xác từng biểu hiện rất nhỏ.",
+          "wer": 7.14,
+          "cer": 4.03
+        },
+        {
+          "audio": "10259306006333604242.wav",
+          "duration_s": 11.46,
+          "inference_s": 0.836,
+          "rtf": 0.073,
+          "reference": "Cái này gọi là độ pH của hóa chất. Bạn có thể tạo ra chất chỉ thị bằng nước ép bắp cải đỏ.",
+          "reference_verified": true,
+          "hypothesis": "Cái này gọi là độ pH của hóa chất, bạn có thể tạo ra chất chỉ thị bằng nước ép lấp cải đỏ.",
+          "wer": 4.35,
+          "cer": 2.27
+        },
+        {
+          "audio": "10259532564282505455.wav",
+          "duration_s": 10.74,
+          "inference_s": 0.896,
+          "rtf": 0.083,
+          "reference": "Tìm kiếm “Khóa học về môi trường thù địch” trên Internet có thể sẽ cung cấp cho bạn địa chỉ của một công ty địa phương.",
+          "reference_verified": true,
+          "hypothesis": "Tìm kiếm học về môi trường thù địch trên Internet có thể sẽ cung cấp cho bạn địa chỉ của một công ty địa phương.",
+          "wer": 3.85,
+          "cer": 4.31
+        },
+        {
+          "audio": "10315066330134186872.wav",
+          "duration_s": 13.86,
+          "inference_s": 1.232,
+          "rtf": 0.089,
+          "reference": "Bệnh viện này đã làm theo quy trình kiểm soát lây nhiễm bao gồm cách ly bệnh nhân với các bệnh nhân khác để ngăn ngừa lây nhiễm có thể có cho những người khác.",
+          "reference_verified": true,
+          "hypothesis": "Bệnh viện này đã làm theo quy trình kiểm soát lây nhiễm, bao gồm cách ly bệnh nhân với các bệnh nhân khác để ngăn ngừa lây nhiễm có thể có cho những người khác.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "10342739006640083455.wav",
+          "duration_s": 12.3,
+          "inference_s": 1.251,
+          "rtf": 0.102,
+          "reference": "Tuy nhiên, sau khi thua gôn của đội trưởng, Ấn Độ chỉ thực hiện được 36 lần chạy và thua 7 gôn trước khi kết thúc hiệp thi đấu.",
+          "reference_verified": true,
+          "hypothesis": "Tuy nhiên, sau khi thua gôn của đội trưởng, Ấn Độ chỉ thực hiện được 26 lần chạy và thua 7 gôn trước khi kết thúc hiệp thi đấu.",
+          "wer": 3.45,
+          "cer": 0.81
+        },
+        {
+          "audio": "10348723993292846786.wav",
+          "duration_s": 6.6,
+          "inference_s": 0.656,
+          "rtf": 0.099,
+          "reference": "Ông gọi những tin đồn này là \"cuộc tán gẫu về chính trị và sự điên rồ\".",
+          "reference_verified": true,
+          "hypothesis": "Em gọi những tin đồn này là cuộc tán gẫu về chính trị và sự điên rồ.",
+          "wer": 5.88,
+          "cer": 4.41
+        },
+        {
+          "audio": "103677662251086347.wav",
+          "duration_s": 11.52,
+          "inference_s": 1.28,
+          "rtf": 0.111,
+          "reference": "Cuomo, 53 tuổi, bắt đầu đảm nhiệm chức vụ thống đốc từ đầu năm nay. Tháng trước, ông đã ký dự luật hợp pháp hóa hôn nhân đồng giới.",
+          "reference_verified": true,
+          "hypothesis": "Khu Mo, 53 tuổi, bắt đầu đảm nhiệm chức vụ Thống đốc. Từ đầu năm nay, tháng trước, ông đã ký dự lực hợp pháp hóa hôn nhân đồng giới.",
+          "wer": 10.34,
+          "cer": 4.76
+        },
+        {
+          "audio": "1036876241637854415.wav",
+          "duration_s": 15.3,
+          "inference_s": 1.283,
+          "rtf": 0.084,
+          "reference": "Giáo sư Pamela Ferguson của trường Đại học Dundee ghi nhận rằng \"có lẽ các nhà báo thực sự đang đi trên một con đường nguy hiểm khi công khai những hình ảnh, v.v. của các nghi phạm.\"",
+          "reference_verified": true,
+          "hypothesis": "Giáo sư Pamela Ferguson của trường đại học Don Dee ghi nhận rằng có lẽ các nhà báo thật sự đang đi trên một con đường nguy hiểm khi công khai những hình ảnh của các nghi phạm.",
+          "wer": 12.82,
+          "cer": 4.52
+        },
+        {
+          "audio": "10402105561395439139.wav",
+          "duration_s": 12.18,
+          "inference_s": 1.358,
+          "rtf": 0.112,
+          "reference": "Cuối cùng, có nhiều loài mèo nhỏ (gồm cả mèo nuôi trong nhà) ăn những con mồi nhỏ có số lượng lớn như côn trùng, các loài gặm nhấm, thằn lằn và chim.",
+          "reference_verified": true,
+          "hypothesis": "Cuối cùng, có nhiều loài mèo nhỏ, gồm cả mèo nuôi trong nhà ăn những con mồi nhỏ có số lượng lớn như công trùng, các loài gấm nhấm, thằn lằn và chim.",
+          "wer": 6.06,
+          "cer": 1.4
+        },
+        {
+          "audio": "10449380600207928518.wav",
+          "duration_s": 19.5,
+          "inference_s": 1.448,
+          "rtf": 0.074,
+          "reference": "Vương quốc Ma-rốc đã xây dựng lại thành phố này giống như Daru l-Badya và nó được đặt tên là Casablanca bởi các thương nhân Tây Ban Nha, là những người đã lập các cơ sở giao thương ở đó.",
+          "reference_verified": true,
+          "hypothesis": "Vương quốc Maroc đã xây dựng lại thành phố này giống như Daru Baezai và nó được đặt tên là Casabalanka bởi các thương nhân Tây Ban Nha là những người đã lập các cơ sở giao thương ở đó.",
+          "wer": 11.9,
+          "cer": 4.89
+        },
+        {
+          "audio": "10453290072265880595.wav",
+          "duration_s": 11.88,
+          "inference_s": 1.383,
+          "rtf": 0.116,
+          "reference": "Trong bài viết Diễn văn của Tổng thống của mình, Oliver Sacks chỉ ra làm thế nào những người không thể hiểu bài diễn văn vì bị tổn thương não lại có thể đánh giá chính xác sự trung thực.",
+          "reference_verified": true,
+          "hypothesis": "Trong bài viết diễn văn của Tổng thống mình, Oliver Sát chỉ ra làm thế nào những người không thể hiểu bài diễn văn vì bị tổn thương não lại có thể đánh giá chính xác sự sự trung thực.",
+          "wer": 7.5,
+          "cer": 5.98
+        },
+        {
+          "audio": "10458632275226443935.wav",
+          "duration_s": 8.22,
+          "inference_s": 0.911,
+          "rtf": 0.111,
+          "reference": "Cụ thể, người ta cho rằng một người có thể phát hiện ai đó đang nói dối bằng việc giải nghĩa chính xác từng biểu hiện rất nhỏ.",
+          "reference_verified": true,
+          "hypothesis": "Cụ thể, người ta cho rằng một người có thể phát hiện ai đó đang nói dối bằng việc giải nghĩa chính xác tình biểu hiện rất nhỏ.",
+          "wer": 3.57,
+          "cer": 1.61
+        },
+        {
+          "audio": "10473837320520117918.wav",
+          "duration_s": 11.22,
+          "inference_s": 1.029,
+          "rtf": 0.092,
+          "reference": "Cơn bão được đặt tên thứ mười của mùa Bão Atlantic, Bão cận nhiệt đới Jerry, đã hình thành tại Biển Atlantic hôm nay.",
+          "reference_verified": true,
+          "hypothesis": "Cơn bão được đặt tên thứ mười của mùa bão Atlantic bởi cả nhiệt đới cherry đã hình thành tại biển Atlantic hôm nay.",
+          "wer": 12.5,
+          "cer": 5.26
+        },
+        {
+          "audio": "10531082783264670622.wav",
+          "duration_s": 14.82,
+          "inference_s": 1.058,
+          "rtf": 0.071,
+          "reference": "Sốc tái hòa nhập xảy ra sớm hơn so với sốc văn hóa (ít giai đoạn trăng mật hơn), lâu hơn, và có thể còn nghiêm trọng hơn.",
+          "reference_verified": true,
+          "hypothesis": "Sốc tái nhập xảy ra sớm hơn so với sốc văn hóa ít giai đoạn trăng mật hơn lâu hơn và có thể còn nghiêm trọng hơn.",
+          "wer": 3.57,
+          "cer": 3.45
+        },
+        {
+          "audio": "10531614475822620460.wav",
+          "duration_s": 15.96,
+          "inference_s": 1.576,
+          "rtf": 0.099,
+          "reference": "Năm 2002, thành phố Goma bị san bằng bởi núi lửa Nyiragongo. Thảm họa núi lửa phun trào này đã chôn vùi phần lớn thành phố này, đặc biệt là khu vực trung tâm thành phố.",
+          "reference_verified": true,
+          "hypothesis": "Năm 2000, Lẻ Hai, thành phố Goma bị san bằng bởi núi lửa Niga Golgo, thảm núi lửa phun trào này đã chôn vùi phần lớn thành phố này, đặc biệt là khu vực trung tâm thành phố.",
+          "wer": 16.67,
+          "cer": 9.76
+        },
+        {
+          "audio": "10578217408292407263.wav",
+          "duration_s": 15.72,
+          "inference_s": 0.984,
+          "rtf": 0.063,
+          "reference": "Đồng tiền chính thức của Falklands là đồng bảng Falkland (FKP) có giá trị được ấn định bằng với đồng bảng Anh (GBP).",
+          "reference_verified": true,
+          "hypothesis": "Đồng tiền chính thức của FordLink là đồng bảng FordLink FKB với giá trị được ấn định bằng với đồng bảng Anh GTT.",
+          "wer": 21.74,
+          "cer": 15.32
+        },
+        {
+          "audio": "10618648079469862393.wav",
+          "duration_s": 15.72,
+          "inference_s": 1.226,
+          "rtf": 0.078,
+          "reference": "Trong những ngày đầu, chương trình chỉ được giới thiệu trên trang web phát thanh dài hạn Internet TogiNet Radio, một trang web tập trung vào chương trình truyền thanh đối thoại.",
+          "reference_verified": true,
+          "hypothesis": "Trong những ngày đầu, chương trình chỉ được giới thiệu trên trang web phát thanh, dài hạn internet,doginette, radio, một trang web tập trung vào chương trình truyền thanh đối thoại.",
+          "wer": 3.12,
+          "cer": 1.72
+        },
+        {
+          "audio": "10631977326382455765.wav",
+          "duration_s": 13.02,
+          "inference_s": 1.314,
+          "rtf": 0.101,
+          "reference": "Cuối Chủ Nhật, Tổng thống Hoa Kỳ Donald Trump, trong một tuyên bố đã gửi thông qua thư ký báo chí thông báo quân đội Mỹ sẽ rút quân khỏi Syria.",
+          "reference_verified": true,
+          "hypothesis": "Cuối Chủ nhật, Tổng thống Hoa Kỳ Đô Nan Chim cho một tuyên bố đã gửi thông qua thư ký báo chí thông báo quân đội Mỹ sẽ rút quân khỏi Syria.",
+          "wer": 12.9,
+          "cer": 9.29
+        },
+        {
+          "audio": "1064415134029413807.wav",
+          "duration_s": 19.02,
+          "inference_s": 1.418,
+          "rtf": 0.075,
+          "reference": "Vương quốc Ma-rốc đã xây dựng lại thành phố này giống như Daru l-Badya và nó được đặt tên là Casablanca bởi các thương nhân Tây Ban Nha, là những người đã lập các cơ sở giao thương ở đó.",
+          "reference_verified": true,
+          "hypothesis": "Vương quốc Mayoc đã xây dựng lại thành phố này giống như Daguibadia và nó được đặt tên là Casarlanca bởi các thương nhân Tây Ban Nha là những người đã lập các cơ sở giao thương ở đó.",
+          "wer": 14.29,
+          "cer": 4.89
+        },
+        {
+          "audio": "10671728061564401646.wav",
+          "duration_s": 11.76,
+          "inference_s": 1.432,
+          "rtf": 0.122,
+          "reference": "Du khách được khuyến cáo nên đề phòng mọi rủi ro thời tiết khắc nghiệt ảnh hưởng đến khu vực của họ vì thời tiết khắc nghiệt có thể ảnh hưởng đến bất kỳ kế hoạch du lịch nào.",
+          "reference_verified": true,
+          "hypothesis": "Du khách được khuyến cáo nên đề phòng mọi rủi ro. Thời tiết khắc nghiệt ảnh hưởng đến khu vực của họ vì thời tiết khắc nghiệt có thể ảnh hưởng đến bất kỳ các hoành du lịch nào.",
+          "wer": 5.13,
+          "cer": 2.89
+        },
+        {
+          "audio": "10684685439757401963.wav",
+          "duration_s": 18.12,
+          "inference_s": 1.15,
+          "rtf": 0.063,
+          "reference": "Thời gian di chuyển của tàu Saint Petersburg bao gồm cả thời gian trong thành phố. Hành khách trên tàu được miễn thị thực (kiểm tra các điều khoản).",
+          "reference_verified": true,
+          "hypothesis": "Thời gian di chuyển của tàu sơn pi tơ buốt bao gồm cả thời gian trong thành phố, hành phát trên tàu được miễn tị, kiểm tra các điều khoản.",
+          "wer": 24.14,
+          "cer": 13.19
+        },
+        {
+          "audio": "10749275134331213732.wav",
+          "duration_s": 11.4,
+          "inference_s": 1.367,
+          "rtf": 0.12,
+          "reference": "Dịch vụ này thường được sử dụng bởi tàu thuyền, gồm cả tàu du lịch, cũng như các đoàn thám hiểm có nhu cầu trao đổi dữ liệu và giọng nói từ xa.",
+          "reference_verified": true,
+          "hypothesis": "Dịch vụ này thường được sử dụng bởi tàu thuyền, gồm cả tàu du lịch cũng như các đoàn thám hiểm có nhu cầu trao đổi dữ liệu và giọng nói từ xa.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "1075070731814204468.wav",
+          "duration_s": 8.46,
+          "inference_s": 0.818,
+          "rtf": 0.097,
+          "reference": "Đầu tiên, hầu hết người cưỡi ngựa mang ủng có gót cao và đế trơn, khá hẹp.",
+          "reference_verified": true,
+          "hypothesis": "Đầu tiên hầu hết người cưỡi ngựa man ủng có gót cao và đế chơn khá hẹp.",
+          "wer": 11.76,
+          "cer": 4.23
+        },
+        {
+          "audio": "10751146797584417593.wav",
+          "duration_s": 9.42,
+          "inference_s": 0.641,
+          "rtf": 0.068,
+          "reference": "Nó mỏng hơn dưới vùng maria (biển) và dày hơn ở vùng cao.",
+          "reference_verified": true,
+          "hypothesis": "Nó mỏng hơn dưới vùng Marina biển và dày hơn ở vùng cao.",
+          "wer": 7.69,
+          "cer": 1.85
+        },
+        {
+          "audio": "10751579734990864351.wav",
+          "duration_s": 13.5,
+          "inference_s": 1.44,
+          "rtf": 0.107,
+          "reference": "Chiều cao tĩnh không dưới cầu là 15 mét. Việc xây dựng được hoàn thành vào tháng 8 năm 2011 nhưng đến tháng 3 năm 2017 cầu mới được khai thông.",
+          "reference_verified": true,
+          "hypothesis": "Chiều cao tỉnh không, dưới cầu là mười lăm mét. Việc xây dựng được hoàn thành vào tháng tám năm hai không mười một, nhưng đến tháng ba năm hai không mười bảy cầu mới được khai thông.",
+          "wer": 41.94,
+          "cer": 35.46
+        },
+        {
+          "audio": "10751907101173251895.wav",
+          "duration_s": 8.94,
+          "inference_s": 0.947,
+          "rtf": 0.106,
+          "reference": "Bề mặt của Mặt Trăng được tạo nên bởi đá và bụi. Lớp bên ngoài của Mặt Trăng được gọi là lớp vỏ.",
+          "reference_verified": true,
+          "hypothesis": "Bề mặt của Mặt trăng được tạo nên bởi đá và bụi. Lớp bên ngoài của Mặt trăng được gọi là lớp vỏ.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "10810237292880731030.wav",
+          "duration_s": 11.64,
+          "inference_s": 1.007,
+          "rtf": 0.087,
+          "reference": "Trầm tích này là cần thiết để tạo ra các bãi cát và bãi biển, đóng vai trò như môi trường sống của loài hoang dã",
+          "reference_verified": true,
+          "hypothesis": "Trọng tích này là cần thiết để tạo ra các bãi cát và bãi biển đóng vai trò như môi trường sống của loài hoang dã.",
+          "wer": 3.85,
+          "cer": 2.7
+        },
+        {
+          "audio": "10821239110381895043.wav",
+          "duration_s": 10.56,
+          "inference_s": 1.121,
+          "rtf": 0.106,
+          "reference": "Hầu hết các quần đảo nhỏ hơn là những quốc gia độc lập, hoặc liên kết với Pháp, và được biết đến là những khu nghỉ mát bãi biển sang trọng.",
+          "reference_verified": true,
+          "hypothesis": "Hầu hết các quần đảo nhỏ hơn là những quốc gia độc lập hoặc liên kết với Pháp và được biết đến là những khu nghỉ mát bãi biển sang trọng.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "10826204555500854553.wav",
+          "duration_s": 10.02,
+          "inference_s": 0.874,
+          "rtf": 0.087,
+          "reference": "Cái này gọi là độ pH của hóa chất. Bạn có thể tạo ra chất chỉ thị bằng nước ép bắp cải đỏ.",
+          "reference_verified": true,
+          "hypothesis": "Cái này gọi là độ pH của hóa chất bạn có thể tạo ra chất chỉ thị bằng nước ép bắp cải đỏ.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "10828838602453417649.wav",
+          "duration_s": 10.68,
+          "inference_s": 0.826,
+          "rtf": 0.077,
+          "reference": "Ngày nay, những loại côn trung không thể gập cánh lại chỉ có chuồn chuồn và những con phù du.",
+          "reference_verified": true,
+          "hypothesis": "Ngày nay, những loài côn trùng không thể gặp cánh lại chỉ có chuồn chuồn và những con phù du.",
+          "wer": 15.0,
+          "cer": 3.3
+        },
+        {
+          "audio": "10865708684535274985.wav",
+          "duration_s": 20.76,
+          "inference_s": 1.661,
+          "rtf": 0.08,
+          "reference": "Tác phẩm của ông có phẩm chất và chi tiết được tán dương đến mức ông là một trong số rất ít \"tên tuổi lớn\" nổi bật trong giới sưu tầm tem. Một số nhà sưu tập chỉ chuyên sưu tầm tác phẩm của ông.",
+          "reference_verified": true,
+          "hypothesis": "Tác phẩm của ông có phẩm chất và chí tiết được tán dương đến mức ông là một trong số rất ít tên tuổi lớn nổi bật trong giới sưu tầm tem, một số nhà sưu tập chỉ chuyên sưu tầm tác phẩm công.",
+          "wer": 6.67,
+          "cer": 2.11
+        },
+        {
+          "audio": "1088021197531323436.wav",
+          "duration_s": 9.06,
+          "inference_s": 0.793,
+          "rtf": 0.088,
+          "reference": "Phát hiện này cũng mang đến một cái nhìn sâu sắc cho sự tiến hóa đối với lông vũ của các loài chim.",
+          "reference_verified": true,
+          "hypothesis": "Phát hiện này cũng mang đến một cái nhìn sâu sắc cho sự tiến hóa đối với Long Vũ của các loài chim.",
+          "wer": 4.35,
+          "cer": 1.02
+        },
+        {
+          "audio": "10934091967051776880.wav",
+          "duration_s": 13.62,
+          "inference_s": 1.09,
+          "rtf": 0.08,
+          "reference": "Del Potro có ưu thế sớm trong set thứ hai, tuy nhiên thời gian nghỉ giải lao khá ít sau khi đạt tỷ số 6-6.",
+          "reference_verified": true,
+          "hypothesis": "Deo Poachon có ưu thế sớm trong set thứ hai tuy nhiên thời gian nghỉ giải lao khá ít sau khi đạt tỷ số sáu sáu.",
+          "wer": 15.38,
+          "cer": 10.58
+        },
+        {
+          "audio": "10945777525729584175.wav",
+          "duration_s": 11.16,
+          "inference_s": 0.718,
+          "rtf": 0.064,
+          "reference": "Ion hydro là proton đã bị loại bỏ electron (vì nguyên tử hydro bao gồm một proton và một electron).",
+          "reference_verified": true,
+          "hypothesis": "Eo2 Pro là proton đã bị loại bỏ electron, vì nguyên tử hydro bao gồm electron và 1 electron.",
+          "wer": 25.0,
+          "cer": 15.62
+        },
+        {
+          "audio": "10970996098314274277.wav",
+          "duration_s": 5.82,
+          "inference_s": 0.556,
+          "rtf": 0.095,
+          "reference": "Tuy nhiên loài chim vẫn có rất nhiều điểm giống với khủng long.",
+          "reference_verified": true,
+          "hypothesis": "Tuy nhiên, loài chim vẫn có rất nhiều điểm giống với khủng long.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "11041422100213829777.wav",
+          "duration_s": 8.64,
+          "inference_s": 0.744,
+          "rtf": 0.086,
+          "reference": "Các cảnh được chiếu trên kim tự tháp và các kim tự tháp khác nhau được thắp sáng.",
+          "reference_verified": true,
+          "hypothesis": "Các cảnh được chiếu trên kim tự tháp và các kim tự tháp khác nhau được thắp sáng.",
+          "wer": 0.0,
+          "cer": 0.0
+        },
+        {
+          "audio": "1104537856130539646.wav",
+          "duration_s": 11.88,
+          "inference_s": 0.802,
+          "rtf": 0.068,
+          "reference": "Tuy nhiên, về khía cạnh này thì khu vực Schengen vận hành gần như một quốc gia duy nhất.",
+          "reference_verified": true,
+          "hypothesis": "Tuy nhiên, về khía cạnh này thì khu vực Chienghen diễn hành gần như một quốc gia duy nhất.",
+          "wer": 10.53,
+          "cer": 6.98
+        },
+        {
+          "audio": "11052182461166299983.wav",
+          "duration_s": 15.66,
+          "inference_s": 1.51,
+          "rtf": 0.096,
+          "reference": "Bến cảng này là nơi xảy ra một trận đình chiến hải quân khét tiếng vào năm 1889 khi bảy tàu từ Đức, Hoa Kỳ và Anh từ chối rời bến cảng.",
+          "reference_verified": true,
+          "hypothesis": "Bến cảng này là nơi xảy ra một trận đình chiến hải quân khét tiếng vào năm một ngàn tám trăm tám mươi chín khi bảy tàu từ Đức, Hoa Kỳ và Anh từ chối rời bến cảng.",
+          "wer": 21.88,
+          "cer": 23.31
+        },
+        {
+          "audio": "1106781061019781398.wav",
+          "duration_s": 12.54,
+          "inference_s": 1.061,
+          "rtf": 0.085,
+          "reference": "Các nhiếp ảnh gia về sau đã chiếm vị trí của người phụ nữ cao niên khi bà cần nhà vệ sinh. Mendoza đã bị bắn hạ.",
+          "reference_verified": true,
+          "hypothesis": "Các nhiếp ảnh gia về sau đã chiếm vị trí của người phụ nữ cao niên khi bà cần nhà vệ sinh, Mendoza đã bị bắn hạ.",
+          "wer": 0.0,
+          "cer": 0.0
+        }
+      ]
+    }
+  },
+  "hardware": {}
+}

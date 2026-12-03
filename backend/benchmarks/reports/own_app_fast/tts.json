@@ -1,0 +1,172 @@
+{
+  "timestamp": "2026-12-03T18:07:39.850548",
+  "summary": {
+    "tts": {
+      "status": "success",
+      "reason": null
+    }
+  },
+  "datasets": {
+    "tts": {
+      "source": "cache",
+      "dataset": "google/fleurs vi_vn test",
+      "license": "CC-BY-4.0",
+      "url": "https://huggingface.co/datasets/google/fleurs/resolve/main/data/vi_vn/test.tsv",
+      "requested_limit": 10,
+      "returned_samples": 10,
+      "available_rows": 851,
+      "minimum_required": 100,
+      "meets_requirement": false
+    }
+  },
+  "details": {
+    "tts": {
+      "status": "success",
+      "samples_count": 10,
+      "success_count": 10,
+      "success_rate_percent": 100.0,
+      "round_trip_scored_count": 0,
+      "avg_latency_ms": 884.4,
+      "avg_rtf": 0.163,
+      "avg_audio_duration_s": 5.484,
+      "avg_wer_percent": null,
+      "avg_cer_percent": null,
+      "vram_before": {
+        "used_mb": 0.0,
+        "free_mb": 8123.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 0.0
+      },
+      "vram_after": {
+        "used_mb": 0.0,
+        "free_mb": 8123.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 0.0
+      },
+      "items": [
+        {
+          "id": "7702082596424665893",
+          "text": "Mặt khác, băng và tuyết là hiện tượng bình thường ở nhiều nước, và quanh năm giao thông gần như không bị gián đoạn.",
+          "engine": "edge_tts",
+          "audio_duration_s": 6.6,
+          "latency_ms": 1518.2,
+          "rtf": 0.23,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "910330178977835580",
+          "text": "Đây là cách rất quan trọng để phân biệt giữa động từ và tân ngữ.",
+          "engine": "edge_tts",
+          "audio_duration_s": 4.32,
+          "latency_ms": 755.5,
+          "rtf": 0.175,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "16542059101578030386",
+          "text": "Số Rossby càng nhỏ, ngôi sao càng ít hoạt động liên quan tới nghịch đảo từ trường.",
+          "engine": "edge_tts",
+          "audio_duration_s": 5.352,
+          "latency_ms": 926.6,
+          "rtf": 0.173,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "5901299090361769409",
+          "text": "Quân đoàn Công binh Hoa Kỳ ước tính 6 inch nước mưa có thể làm vỡ những đoạn đê đã bị hư tổn từ trước.",
+          "engine": "edge_tts",
+          "audio_duration_s": 6.192,
+          "latency_ms": 961.7,
+          "rtf": 0.155,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "11230248186415430036",
+          "text": "Mạng Internet kết hợp những yếu tố của cả giao tiếp cộng đồng và giao tiếp cá nhân.",
+          "engine": "edge_tts",
+          "audio_duration_s": 5.304,
+          "latency_ms": 753.6,
+          "rtf": 0.142,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "4423131533199988978",
+          "text": "Tương tự, nam giới phải mặc quần dài che phủ đầu gối.",
+          "engine": "edge_tts",
+          "audio_duration_s": 4.08,
+          "latency_ms": 742.4,
+          "rtf": 0.182,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "17796111982748285798",
+          "text": "Các đô vật khác cũng thể hiện sự tri ân với Luna.",
+          "engine": "edge_tts",
+          "audio_duration_s": 3.84,
+          "latency_ms": 738.9,
+          "rtf": 0.192,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "10093159547857080890",
+          "text": "Số người có mặt quá lớn nên việc mọi người tới được nơi tổ chức lễ tang tại Quảng trường Thánh Peter là không thể.",
+          "engine": "edge_tts",
+          "audio_duration_s": 6.576,
+          "latency_ms": 870.4,
+          "rtf": 0.132,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "14201088583659490941",
+          "text": "Đây là một cơ hội tốt để ngắm nhìn hiện tượng cực quang, vì bầu trời sẽ ít nhiều tối hơn trong cả ngày.",
+          "engine": "edge_tts",
+          "audio_duration_s": 6.144,
+          "latency_ms": 744.5,
+          "rtf": 0.121,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        },
+        {
+          "id": "13028628599030108078",
+          "text": "Chúng hầu hết đều là bãi biển cát an toàn cho việc bơi lội và hầu hết có bóng mát từ các cây Pohutukawa.",
+          "engine": "edge_tts",
+          "audio_duration_s": 6.432,
+          "latency_ms": 832.4,
+          "rtf": 0.129,
+          "hypothesis": null,
+          "wer": null,
+          "cer": null,
+          "voice_note": "default voice: vi-VN-HoaiMyNeural"
+        }
+      ],
+      "round_trip_enabled": false
+    }
+  },
+  "hardware": {}
+}
