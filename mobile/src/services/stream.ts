@@ -1,6 +1,6 @@
 /**
  * WebSocket client for real-time speech recognition, translation, and TTS streaming.
- * Connects to /ws/stream over local LAN or Cloudflare Tunnel.
+ * Connects to /ws/stream over local LAN or Tailscale Funnel.
  */
 import { getStreamWebSocketUrl } from './api';
 import {

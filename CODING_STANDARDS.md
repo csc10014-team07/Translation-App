@@ -29,7 +29,7 @@ All mechanical syntax, formatting, and typing rules are deterministically enforc
 
 ### C. Cross-Platform Portability
 - Launchers, utility scripts, and setup wizards must support cross-platform execution (Windows, Linux / Google Colab, macOS):
-  - Binary downloads (e.g. `cloudflared`) must detect `sys.platform` and select the appropriate architecture archive/executable.
+  - Any runtime-downloaded binary must detect `sys.platform` and select the appropriate architecture archive/executable.
   - File paths must use `pathlib.Path` rather than hardcoded forward/back-slashes.
   - Windows terminal stdout encoding (`cp1252`) must be handled safely (use `sys.stdout.reconfigure(encoding="utf-8")` or ASCII status badges).
 
