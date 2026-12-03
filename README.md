@@ -1,8 +1,8 @@
 # Context-Aware Multimodal Translation System
 
-An end-to-end AI translation platform featuring Vietnamese speech recognition (PhoASR), two-stage image OCR translation (RapidOCR + TranslateGemma), hybrid TTS speech synthesis with CPU voice cloning (Pocket TTS / Edge-TTS), and real-time streaming WebSockets over an automated Cloudflare Quick Tunnel to a cross-platform mobile app (React Native Expo).
+An end-to-end AI translation platform featuring Vietnamese speech recognition (PhoASR), two-stage image OCR translation (RapidOCR + TranslateGemma), hybrid TTS speech synthesis with CPU voice cloning (Pocket TTS / Edge-TTS), and real-time streaming WebSockets over a Tailscale Funnel to a cross-platform mobile app (React Native Expo).
 
-> **Note**: Edge-TTS sends text to Microsoft's cloud service for synthesis. The tunnel connects through Cloudflare's network.
+> **Note**: Edge-TTS sends text to Microsoft's cloud service for synthesis. Tailscale Funnel routes remote traffic through Tailscale's network.
 
 ---
 
@@ -18,13 +18,13 @@ graph TD
     end
 
     subgraph Tunnel ["🌐 Remote Connectivity"]
-        CF["Cloudflare Quick Tunnel (cloudflared)<br/>HTTPS & WSS Reverse Proxy"]
-        APIClient ===|Encrypted 4G / External Wi-Fi| CF
+        TS["Tailscale Funnel<br/>HTTPS & WSS Reverse Proxy"]
+        APIClient ===|Encrypted 4G / External Wi-Fi| TS
     end
 
     subgraph Backend ["🖥️ Local PC Inference Host (FastAPI)"]
         Router["FastAPI Gateway (:8000)"]
-        CF === Router
+        TS === Router
 
         subgraph Pipelines ["Inference Pipelines"]
             ASR["Vietnamese ASR<br/>(PhoASR / VinAI)"]
@@ -49,7 +49,7 @@ graph TD
 - **Context-Aware Translation**: Steers translations using situational context presets (General, Medical, Technical, Business, Casual) and custom prompts to disambiguate pronouns and domain-specific terminology.
 - **VRAM Guardrails**: Efficient multi-model orchestration on consumer GPUs with automatic CPU offloading for TTS and OCR.
 - **Hybrid Voice Cloning**: Rapid zero-shot voice cloning with Pocket TTS on CPU using reference audio, plus cloud-based Edge-TTS for additional languages.
-- **Zero-Config Remote Connectivity**: Built-in Cloudflare Quick Tunnel automatically exposes the local backend over public HTTPS and WSS, allowing any smartphone on 4G LTE or cellular data to connect instantly.
+- **One-Command Remote Connectivity**: Tailscale Funnel exposes the local backend over public HTTPS and WSS, allowing any smartphone on 4G LTE or cellular data to connect once Tailscale is installed and logged in on the host.
 
 ---
 
@@ -60,6 +60,7 @@ graph TD
 - **PC Inference Host**:
   - Python 3.10+ (Tested on Python 3.10 – 3.14)
   - NVIDIA GPU recommended (CUDA 12+, Compute Capability >= 7.5 such as RTX series). Note: GPUs with CC < 7.5 (e.g. Quadro P3200 CC 6.1) will automatically utilize CPU fallback.
+  - Tailscale installed and logged in, with Funnel enabled for the tailnet (required for remote 4G access).
 - **Mobile Development / Client**:
   - Node.js 18+ and `npm` (Required on the host machine running Expo dev server)
   - Expo Go installed on your iOS or Android mobile phone (available in App Store / Google Play)
@@ -68,7 +69,7 @@ graph TD
 
 ### 🌟 Interactive Setup Wizard (First-Time Setup)
 
-To configure environment variables, verify local model weights, and set up the Cloudflare Tunnel step-by-step:
+To configure environment variables, verify local model weights, and review Tailscale remote access step-by-step:
 
 ```bash
 # Run in Git Bash, WSL, or macOS/Linux:
@@ -127,33 +128,46 @@ bash setup-wizard.sh
 
 ---
 
-### 3. Start Backend & Remote Tunnel (One Command)
+### 3. Start Backend & Remote Funnel (One Command)
 
-From the project root or backend folder, launch the unified orchestrator:
+Install Tailscale on the host, log in, and enable Funnel for your tailnet. Then from the project root:
 
 ```bash
-# Recommended: Launches FastAPI server + Cloudflare Tunnel + updates mobile config
-python backend/scripts/start_tunnel_and_server.py
+# Starts the systemd user service and enables Tailscale Funnel for port 8000
+bash scripts/serverctl.sh on
 ```
 
-*Or from the root workspace:*
+Useful companion commands:
+
 ```bash
-python start_app.py
+bash scripts/serverctl.sh status   # service, health, autostart, Funnel URL
+bash scripts/serverctl.sh off      # disable Funnel and stop the backend
+bash scripts/serverctl.sh autostart on
 ```
 
-**What the launcher does automatically:**
-1. Starts the FastAPI Uvicorn backend on port `8000`.
-2. Verifies local health at `http://127.0.0.1:8000/health`.
-3. Downloads the official `cloudflared` binary if not already present.
-4. Spawns an encrypted Cloudflare Quick Tunnel exposing port `8000`.
-5. Extracts your public URL (e.g., `https://random-subdomain.trycloudflare.com`).
-6. Automatically updates `Translation-App/mobile/src/config/api.ts` with the new tunnel endpoint.
+> `serverctl.sh` uses systemd user services, so it targets Linux/WSL and expects
+> `translation-app.service` to exist. On macOS or without systemd, start the backend
+> and Funnel manually:
+> ```bash
+> cd backend
+> ../.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+> # separate terminal:
+> tailscale funnel --bg --yes 8000
+> ```
+
+`mobile/src/config/api.ts` must point to the same Tailscale hostname:
+
+```ts
+export const API_BASE_URL = 'https://translation-app.tail5cd238.ts.net';
+export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
+```
 
 > **Local LAN Only Option:**
-> If you prefer testing exclusively within your home Wi-Fi network without the tunnel:
+> If you prefer testing exclusively within your home Wi-Fi network without exposing Funnel:
 > ```bash
-> python backend/scripts/start_tunnel_and_server.py --local-only
+> systemctl --user start translation-app.service
 > ```
+> Then set `mobile/src/config/api.ts` to the host's LAN URL (for example `http://192.168.1.10:8000`).
 
 ---
 
@@ -179,7 +193,7 @@ python start_app.py
    - **Android**: Open the **Expo Go** app and tap "Scan QR Code".
    - **iOS**: Open the native **Camera** app and tap the Expo link banner.
 
-4. The mobile app will launch and immediately route all translation, voice recognition, image OCR, and voice synthesis requests to your PC host over the public HTTPS tunnel!
+4. The mobile app will launch and immediately route all translation, voice recognition, image OCR, and voice synthesis requests to your PC host through Tailscale Funnel!
 
 ---
 
@@ -204,12 +218,12 @@ python start_app.py
 - `POST /api/tts`: Hybrid speech synthesis and CPU voice cloning.
 - `WebSocket /ws/stream`: Bi-directional real-time speech and token streaming.
 
-Interactive OpenAPI documentation is live at `http://localhost:8000/docs` (or `<tunnel-url>/docs`).
+Interactive OpenAPI documentation is live at `http://localhost:8000/docs` (or `<tailscale-url>/docs`).
 
 ---
 
 ## 🔒 Security & Privacy
 
-- Cloudflare Quick Tunnels provide end-to-end TLS encryption (`HTTPS` / `WSS`) without exposing local router ports or requiring port-forwarding.
+- Tailscale Funnel provides TLS encryption (`HTTPS` / `WSS`) without exposing local router ports or requiring port-forwarding. Funnel is public; use Tailscale Serve instead if you only need tailnet-only access.
 - Audio and image files sent for inference are processed in-memory and discarded immediately after prediction.
 - Local AI models run entirely on your own host machine.

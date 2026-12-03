@@ -1,0 +1,697 @@
+{
+  "timestamp": "2026-12-03T20:32:01+0700",
+  "base_url": "http://127.0.0.1:8000",
+  "server_pid": 464,
+  "settings": {
+    "load_duration_s": 45.0,
+    "stress_duration_s": 60.0,
+    "request_timeout_s": 120.0,
+    "load_levels": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "stress_levels": [
+      8,
+      16,
+      32,
+      64
+    ],
+    "ws_levels": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "skip_edge": true
+  },
+  "preflight": {
+    "health": {
+      "status": "ok",
+      "device": "cuda",
+      "vram": {
+        "used_mb": 1732.0,
+        "free_mb": 6391.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 1483.0
+      },
+      "vram_allocated_mb": 1483.0,
+      "vram_total_mb": 8123.8,
+      "models_loaded": {
+        "asr": true,
+        "translation": true,
+        "ocr": true,
+        "tts_pocket": true
+      }
+    },
+    "gpu": {
+      "utilization_percent": 99.0,
+      "memory_used_mb": 7853.0,
+      "memory_total_mb": 8151.0,
+      "temperature_c": 56.6,
+      "power_w": 35.81
+    },
+    "host": {
+      "host_memory_percent": 51.5,
+      "host_memory_used_mb": 8183.55,
+      "process_cpu_percent": 0.0,
+      "process_rss_mb": 7421.21,
+      "process_threads": 4236
+    },
+    "metrics": {
+      "model_status": {
+        "device": "cuda",
+        "started": true,
+        "models_loaded": {
+          "asr": true,
+          "translation": true,
+          "ocr": true,
+          "tts_pocket": true
+        },
+        "load_errors": {}
+      },
+      "latency_metrics": {
+        "current_vram": {
+          "used_mb": 1732.0,
+          "free_mb": 6391.8,
+          "total_mb": 8123.8,
+          "allocated_mb": 1483.0
+        },
+        "cold_starts": {},
+        "warm_inferences": {
+          "gemma": {
+            "count": 1000,
+            "min_ms": 96.9,
+            "max_ms": 45707.6,
+            "avg_ms": 10380.1,
+            "last_ms": 16324.0
+          },
+          "tts": {
+            "count": 344,
+            "min_ms": 551.3,
+            "max_ms": 53548.2,
+            "avg_ms": 1037.5,
+            "last_ms": 918.4
+          },
+          "phoasr": {
+            "count": 118,
+            "min_ms": 283.2,
+            "max_ms": 19413.3,
+            "avg_ms": 4200.7,
+            "last_ms": 19413.3
+          },
+          "rapidocr": {
+            "count": 244,
+            "min_ms": 277.0,
+            "max_ms": 4064.3,
+            "avg_ms": 1251.9,
+            "last_ms": 626.7
+          }
+        },
+        "vram_snapshots": []
+      }
+    },
+    "server_pid": 464
+  },
+  "warmup": {
+    "translate": {
+      "attempts": 2,
+      "successful": 2,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 33487.82,
+          "error": null
+        },
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 24784.12,
+          "error": null
+        }
+      ]
+    },
+    "asr": {
+      "attempts": 1,
+      "successful": 0,
+      "samples": [
+        {
+          "status": 0,
+          "ok": false,
+          "latency_ms": 120107.34,
+          "error": "timeout: ReadTimeout"
+        }
+      ]
+    },
+    "ocr": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 11917.67,
+          "error": null
+        }
+      ]
+    },
+    "pocket_tts": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 1293.85,
+          "error": null
+        }
+      ]
+    },
+    "edge_tts": {
+      "attempts": 1,
+      "successful": 1,
+      "samples": [
+        {
+          "status": 200,
+          "ok": true,
+          "latency_ms": 797.66,
+          "error": null
+        }
+      ]
+    }
+  },
+  "websocket": [
+    {
+      "sessions": 1,
+      "successful": 0,
+      "success_rate_percent": 0.0,
+      "wall_s": 38.29,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 38265.64,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        }
+      ]
+    },
+    {
+      "sessions": 2,
+      "successful": 0,
+      "success_rate_percent": 0.0,
+      "wall_s": 38.163,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 38163.26,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 37460.09,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        }
+      ]
+    },
+    {
+      "sessions": 4,
+      "successful": 0,
+      "success_rate_percent": 0.0,
+      "wall_s": 38.186,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 38186.08,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 37482.69,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 36778.62,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38085.77,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        }
+      ]
+    },
+    {
+      "sessions": 8,
+      "successful": 0,
+      "success_rate_percent": 0.0,
+      "wall_s": 38.684,
+      "latency": {
+        "speech_end_to_asr_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_delta_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_trans_final_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        },
+        "speech_end_to_first_tts_ms": {
+          "count": 0,
+          "mean": null,
+          "p50": null,
+          "p95": null,
+          "p99": null,
+          "min": null,
+          "max": null
+        }
+      },
+      "error_events": 0,
+      "timeouts": 0,
+      "records": [
+        {
+          "wall_ms": 38181.92,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 37477.15,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 36772.22,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38080.77,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38682.42,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 38180.26,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 37475.57,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        },
+        {
+          "wall_ms": 36770.8,
+          "speech_end_to_asr_final_ms": null,
+          "speech_end_to_first_delta_ms": null,
+          "speech_end_to_trans_final_ms": null,
+          "speech_end_to_first_tts_ms": null,
+          "asr_final_seen": false,
+          "asr_final_after_speech_end": false,
+          "translation_seen": false,
+          "tts_seen": false,
+          "asr_segments": 0,
+          "error_events": 0,
+          "timed_out": false,
+          "error": null,
+          "success": false
+        }
+      ]
+    }
+  ],
+  "recovery": {
+    "health_ok": true,
+    "health": {
+      "status": "ok",
+      "device": "cuda",
+      "vram": {
+        "used_mb": 1732.0,
+        "free_mb": 6391.8,
+        "total_mb": 8123.8,
+        "allocated_mb": 1486.9
+      },
+      "vram_allocated_mb": 1486.9,
+      "vram_total_mb": 8123.8,
+      "models_loaded": {
+        "asr": true,
+        "translation": true,
+        "ocr": true,
+        "tts_pocket": true
+      }
+    },
+    "translate_ok": true,
+    "translate_status": 200,
+    "translate_latency_ms": 42637.86,
+    "translate_error": null,
+    "metrics": {
+      "model_status": {
+        "device": "cuda",
+        "started": true,
+        "models_loaded": {
+          "asr": true,
+          "translation": true,
+          "ocr": true,
+          "tts_pocket": true
+        },
+        "load_errors": {}
+      },
+      "latency_metrics": {
+        "current_vram": {
+          "used_mb": 1732.0,
+          "free_mb": 6391.8,
+          "total_mb": 8123.8,
+          "allocated_mb": 1486.2
+        },
+        "cold_starts": {},
+        "warm_inferences": {
+          "gemma": {
+            "count": 1000,
+            "min_ms": 96.9,
+            "max_ms": 45707.6,
+            "avg_ms": 10480.5,
+            "last_ms": 42629.5
+          },
+          "tts": {
+            "count": 346,
+            "min_ms": 551.3,
+            "max_ms": 53548.2,
+            "avg_ms": 1037.4,
+            "last_ms": 787.6
+          },
+          "phoasr": {
+            "count": 118,
+            "min_ms": 283.2,
+            "max_ms": 19413.3,
+            "avg_ms": 4200.7,
+            "last_ms": 19413.3
+          },
+          "rapidocr": {
+            "count": 245,
+            "min_ms": 277.0,
+            "max_ms": 4064.3,
+            "avg_ms": 1249.8,
+            "last_ms": 751.2
+          }
+        },
+        "vram_snapshots": []
+      }
+    }
+  }
+}

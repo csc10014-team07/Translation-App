@@ -37,7 +37,7 @@ kết nối tới máy chủ đó và có thể:
 | Bật "Live Mic Stream" | Dịch **theo thời gian thực** qua WebSocket |
 
 Điểm đặc biệt: **tất cả AI model chạy trên máy của bạn**, không gửi dữ liệu lên
-server bên thứ ba (trừ 2 ngoại lệ có ghi chú rõ: Edge-TTS và Cloudflare Tunnel).
+server bên thứ ba (trừ 2 ngoại lệ có ghi chú rõ: Edge-TTS và Tailscale Funnel).
 
 ### Bốn "khối AI" chính
 
@@ -55,8 +55,8 @@ server bên thứ ba (trừ 2 ngoại lệ có ghi chú rõ: Edge-TTS và Cloudf
 2. **VRAM Guardrails** — quản lý bộ nhớ GPU thông minh, đẩy TTS/OCR xuống CPU để
    không làm tràn VRAM.
 3. **Hybrid Voice Cloning** — nhái giọng người dùng bằng Pocket TTS trên CPU.
-4. **Zero-Config Remote** — Cloudflare Tunnel tự động tạo URL HTTPS công khai để
-   điện thoại dùng 4G vẫn kết nối được, **không cần mở port router**.
+4. **Remote qua Tailscale** — Tailscale Funnel tạo URL HTTPS công khai để điện thoại
+   dùng 4G vẫn kết nối được, **không cần mở port router**.
 
 ---
 
@@ -84,14 +84,14 @@ graph TD
     end
 
     subgraph Net["🌐 TẦNG 2 — Đường truyền"]
-        CF["Cloudflare Quick Tunnel<br/>HTTPS + WSS, miễn phí, tự tạo"]
-        REST ===>|4G / Wi-Fi| CF
-        WS ===>|WSS| CF
+        TS["Tailscale Funnel<br/>HTTPS + WSS"]
+        REST ===>|4G / Wi-Fi| TS
+        WS ===>|WSS| TS
     end
 
     subgraph Server["🖥️ TẦNG 3 — PC của bạn (FastAPI, cổng 8000)"]
         MAIN["main.py — cổng vào FastAPI"]
-        CF ===> MAIN
+        TS ===> MAIN
         MAIN --> R_ASR["routes/asr.py"]
         MAIN --> R_OCR["routes/ocr.py"]
         MAIN --> R_TR["routes/translate.py"]
@@ -237,11 +237,10 @@ Translation-App/
 │   │   └── schemas/           # Định nghĩa dữ liệu vào/ra (Pydantic)
 │   │       └── asr.py, ocr.py, translate.py, tts.py, health.py
 │   ├── scripts/
-│   │   ├── start_tunnel_and_server.py  # ⭐ Launcher tổng
 │   │   ├── download_models.py          # Tải model
 │   │   ├── smoke_test.py               # Kiểm tra server sống/chết
 │   │   └── ws_test.py                  # Test WebSocket từ dòng lệnh
-│   └── tests/                 # 10 file test tự động
+│   └── tests/                 # 13 file test tự động
 │
 └── mobile/                    # 📱 ỨNG DỤNG ĐIỆN THOẠI
     ├── App.tsx                # Điểm vào: nạp font, ThemeProvider, NavigationContainer
@@ -249,7 +248,7 @@ Translation-App/
     ├── MANUAL_QA.md           # Checklist kiểm tra giao diện V2 bằng tay
     ├── package.json           # Thư viện JS
     └── src/
-        ├── config/api.ts      # ⭐ URL server (tự sinh bởi launcher — ĐỪNG sửa tay)
+        ├── config/api.ts      # ⭐ URL server (cấu hình theo Tailscale hostname)
         ├── navigation/
         │   ├── AppNavigator.tsx   # 5 màn hình (Home + 4 màn phụ)
         │   └── types.ts           # Kiểu tham số điều hướng
@@ -922,7 +921,7 @@ async def api_key_middleware(request, call_next):
 ```
 - Vì server nằm trên Internet công khai (qua tunnel), ai cũng gọi được. Middleware
   này là **lớp bảo vệ duy nhất** khi triển khai thật.
-- `/health`, `/docs` được miễn — để tunnel launcher dùng `/health` dò server sống.
+- `/health`, `/docs` được miễn — để `serverctl.sh` dùng `/health` dò server sống.
 - **Nếu bỏ:** server mở cửa cho cả thế giới, ai biết URL cũng dùng máy GPU của bạn.
 
 **CORS middleware:** cho phép mọi origin (`allow_origins=["*"]`). Cần cho dev; khi
@@ -1180,14 +1179,13 @@ export default function App() {
   nghe hay camera.
 
 
-### 6.3 `mobile/src/config/api.ts` — "Địa chỉ nhà" (4 dòng)
+### 6.3 `mobile/src/config/api.ts` — "Địa chỉ nhà" (3 dòng)
 
 ```ts
-export const API_BASE_URL = 'https://fluid-events-otherwise-postposted.trycloudflare.com';
-export const WS_BASE_URL = 'wss://fluid-events-otherwise-postposted.trycloudflare.com/ws/stream';
+export const API_BASE_URL = 'https://translation-app.tail5cd238.ts.net';
+export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 ```
-- **File này bị tự động ghi đè** mỗi lần chạy `start_tunnel_and_server.py`. **Đừng sửa tay** —
-  sửa xong lần chạy sau sẽ bị ghi đè mất.
+- URL này phải khớp với hostname Tailscale Funnel của máy chủ. Đổi hostname thì sửa file này.
 - Đây là **mối nối duy nhất** giữa mobile và backend: đổi URL ở đây là đổi server.
 - **Nếu bỏ:** `services/api.ts` không biết gọi tới đâu; mọi request lỗi mạng.
 
@@ -1616,53 +1614,68 @@ buildContext(['formal','business'], 'gửi cho khách hàng')
 
 ## 7. Scripts, cấu hình, kiểm thử
 
-### 7.1 `backend/scripts/start_tunnel_and_server.py` — Người điều phối (337 dòng)
+### 7.1 `scripts/serverctl.sh` — Điều khiển backend + Tailscale Funnel (206 dòng)
 
-Đây là "nút bấm khởi động toàn hệ thống". Nó làm 6 việc theo thứ tự:
+Đây là "nút bấm khởi động toàn hệ thống" trên Linux/WSL. Script quản lý systemd user
+service và Tailscale Funnel, không tải hay chạy binary lạ.
 
 ```mermaid
 flowchart TD
-    A["1. Dò IP LAN + in thông tin máy"] --> B["2. Khởi chạy uvicorn app.main:app"]
-    B --> C["3. Hỏi /health liên tục (tối đa 30s)"]
-    C -->|"OK"| D["4. ensure_cloudflared()"]
-    C -->|"Timeout"| X["In log lỗi & thoát"]
-    D --> E["5. Chạy tunnel, đọc URL trycloudflare.com"]
-    E --> F["6. Ghi URL vào mobile/src/config/api.ts"]
-    F --> G["Chờ Ctrl+C → tắt cả 2 tiến trình"]
+    A["bash scripts/serverctl.sh on"] --> B["systemctl --user start translation-app.service"]
+    B --> C["Chờ /health tối đa 180s"]
+    C -->|"OK"| D["tailscale funnel --bg --yes 8000"]
+    C -->|"Timeout"| X["In status lỗi & dừng"]
+    D --> E["Đọc public URL từ tailscale funnel status"]
+    E --> F["In URL cho mobile"]
+    F --> G["bash scripts/serverctl.sh off → funnel reset + stop service"]
 ```
+
+**Các lệnh chính:**
+
+| Lệnh | Việc làm |
+| :--- | :--- |
+| `on` | Start service, chờ health, bật Funnel cổng `8000` |
+| `off` | `tailscale funnel reset`, stop service |
+| `status` | In service, autostart, health, Funnel status |
+| `autostart on/off` | Bật/tắt service tự chạy khi đăng nhập |
 
 **Chi tiết hay:**
 
-**a) `get_cloudflared_download_info()` — chọn bản theo hệ điều hành:**
-```python
-if sys.platform.startswith("win"):   return (..., "cloudflared.exe")
-elif sys.platform.startswith("darwin"):  # macOS: arm64 hay amd64
-else:  # Linux / Colab
+**a) `find_tailscale()` — tìm CLI đa nền tảng:**
+```bash
+command -v tailscale
+# hoặc các đường dẫn mặc định trên Windows/WSL:
+"/mnt/c/Program Files/Tailscale/tailscale.exe"
 ```
-Đáp ứng yêu cầu "Cross-Platform Portability" trong CODING_STANDARDS.md (mục C).
+Có thể ghi đè bằng biến `TAILSCALE_BIN`.
 
-**b) Drain thread — chống deadlock ống dẫn trên Windows:**
-```python
-threading.Thread(target=_drain_stream, args=(server_proc.stdout, server_logs), daemon=True).start()
+**b) `wait_for_health()` — chờ model load xong:**
+```bash
+curl -fsS --max-time 2 "$HEALTH_URL"
 ```
-- **Vấn đề:** trên Windows, buffer của pipe chỉ 4 KB. Nếu tiến trình con in log mà
-  không ai đọc, buffer đầy → tiến trình con **treo cứng**.
-- **Giải pháp:** luôn có luồng nền đọc và vứt log đi. Cực kỳ dễ bỏ sót khi dev trên Linux.
+- Model 4B load lần đầu có thể mất vài chục giây; mặc định chờ tối đa `180` giây.
+- Nếu quá hạn, script in `systemctl --user status` để thấy log lỗi.
 
-**c) `update_mobile_config()` — "điểm tự cấu hình" của dự án:**
-```python
-ws_url = base_url.replace("http://","ws://").replace("https://","wss://")
-content = f"""// Auto-generated by start_tunnel_and_server.py
-export const API_BASE_URL = '{base_url}';
-export const WS_BASE_URL = '{ws_url}/ws/stream';"""
-target.write_text(content)
+**c) `start_funnel()` — bật Funnel và đọc URL:**
+```bash
+tailscale funnel --bg --yes "$PORT"
+tailscale funnel status | sed -n 's#.*\(https://[^ )]*\).*#\1#p'
 ```
-- Mỗi lần chạy, tunnel đổi URL → script **tự viết lại** file config mobile. Người dùng
-  chỉ cần chạy Expo là xong, không phải copy-paste URL.
-- **Nếu bỏ:** mỗi lần đổi tunnel phải sửa tay `api.ts` — phiền và dễ quên.
+- `--bg` chạy nền; `--yes` bỏ qua xác nhận.
+- URL thường có dạng `https://<machine>.<tailnet>.ts.net`.
+- **Funnel là public.** Nếu chỉ cần truy cập trong tailnet, dùng `tailscale serve` thay vì Funnel.
 
-**d) `finally`/`KeyboardInterrupt`:** `Ctrl+C` → `terminate()` cả tunnel lẫn server.
-Không có: tiến trình cloudflared "mồ côi" vẫn chạy nền.
+**d) `cmd_status()` — kiểm tra toàn cảnh:**
+- `systemctl --user is-active` cho biết service sống hay chết.
+- `is-enabled` cho biết có tự chạy khi đăng nhập không.
+- `curl /health` xác nhận backend thực sự phản hồi.
+- `tailscale funnel status` xác nhận Funnel đang trỏ đúng cổng.
+
+**e) Không tự sửa `mobile/src/config/api.ts`:**
+- `serverctl.sh` không ghi đè file mobile.
+- Khi đổi máy chủ hoặc hostname Tailscale, sửa `mobile/src/config/api.ts` cho khớp.
+- **Nếu bỏ:** vẫn có thể chạy `systemctl --user start` và `tailscale funnel` thủ công,
+  nhưng dễ quên thứ tự và khó kiểm tra health.
 
 ### 7.2 `backend/scripts/download_models.py` — Tải model (169 dòng)
 
@@ -1703,7 +1716,7 @@ Phần dưới là 6 "stage" thật:
 | 1 | Dò GPU (`nvidia-smi`), chọn `DEVICE` |
 | 2 | Kiểm tra file GGUF, chọn context window, số layer GPU |
 | 3 | Cổng server, giới hạn thời lượng audio |
-| 4 | Bật/tắt Cloudflare Tunnel |
+| 4 | Hướng dẫn Tailscale Funnel |
 | 5 | Hướng dẫn cài Expo |
 | 6 | Chốt lại lệnh khởi động |
 
@@ -1727,7 +1740,7 @@ markers = ["slow", "integration", "unit"]
   tham số — bugbear tưởng đó là lỗi nhưng nó là pattern chuẩn của FastAPI.
 - Marker `slow` cho phép chạy test nhanh bằng `-m "not slow"`.
 
-### 7.7 `backend/tests/` — 10 file test
+### 7.7 `backend/tests/` — 13 file test
 
 | File | Kiểm tra gì | Loại |
 | :--- | :--- | :--- |
@@ -1740,7 +1753,6 @@ markers = ["slow", "integration", "unit"]
 | `test_tts_api.py` | TTS en/vi, nhái giọng, JSON body, giới hạn 20 MB, VRAM = 0 | Integration |
 | `test_stream_websocket.py` | **6 kịch bản VAD khó**: byte lẻ, 10 s im lặng, 2 câu theo thứ tự, câu chậm không nghẽn, stop giữa câu, JSON méo | Integration |
 | `test_inference_serialization.py` | **Khoá `_lock`** chặn 2 suy luận song song (cả 3 adapter) | Unit |
-| `test_tunnel_and_launcher.py` | Trích URL tunnel, sinh config mobile, giải nén `.tgz` macOS | Unit |
 
 **Hai file test đáng chú ý nhất:**
 
@@ -1777,8 +1789,6 @@ Cột cuối ghi mức độ ưu tiên gỡ khi refactor.
 | `captureGeneration` | `liveAudio.ts` | Micro có thể bật lén sau khi người dùng huỷ | 🟠 Giữ |
 | `AppState` cleanup | `HomeScreen.tsx` / `VoiceListeningScreen.tsx` | Rời app vẫn thu micro → tốn pin, rò rỉ riêng tư | 🟠 Giữ |
 | `api_key_middleware` | `main.py` | Ai biết URL cũng dùng được GPU của bạn | 🔴 Bật khi production |
-| `update_mobile_config()` | `start_tunnel_and_server.py` | Mỗi lần đổi tunnel phải sửa tay `api.ts` | 🟡 Tiện ích |
-| `drain_thread` | `start_tunnel_and_server.py` | Trên Windows: tiến trình con treo vì pipe đầy 4 KB | 🟠 Giữ (nếu dùng Windows) |
 | `is_silent` check | `asr_adapter.py` | Audio im lặng → Whisper "bịa" chữ (hallucination) | 🟡 Nên giữ |
 | `vietnamese_text` (legacy) | `schemas/ocr.py` | App mobile phiên bản cũ vỡ response | 🟡 Chỉ gỡ khi bỏ client cũ |
 | `detect_language()` thứ tự S→J→Z | `ocr_adapter.py` | Đảo thứ tự → tiếng Nhật bị nhận sai thành Trung | 🟠 Giữ |
@@ -1825,11 +1835,12 @@ npm install
 ### 9.2 Khởi động (mỗi lần làm việc)
 
 ```bash
-# Terminal 1 — backend + tunnel (tự cập nhật URL cho mobile)
+# Terminal 1 — backend + Tailscale Funnel
 cd Translation-App
-python backend/scripts/start_tunnel_and_server.py
-#   → in ra URL trycloudflare + cập nhật mobile/src/config/api.ts
-#   → (nếu chỉ test trong LAN: thêm --local-only)
+bash scripts/serverctl.sh on
+#   → start service, chờ /health, bật Funnel cổng 8000
+#   → in URL https://<machine>.<tailnet>.ts.net
+#   → chỉ test LAN: systemctl --user start translation-app.service
 
 # Terminal 2 — app điện thoại
 cd Translation-App/mobile
@@ -1859,20 +1870,21 @@ cd mobile && npm run typecheck
 | **Muốn hiểu real-time** | §4.4 → `routes/stream.py` (đọc từ dưới lên: endpoint → worker → helpers) → `services/stream.ts` |
 | **Muốn sửa giao diện** | §6.7 → `translationStore.ts` → `HomeScreen.tsx` → `theme/` → component cần sửa |
 | **Muốn tối ưu model** | §5.1 → `config.py` → `models/manager.py` → adapter tương ứng |
-| **Muốn triển khai** | §7.1 (launcher) → §8 (bảo mật API key, CORS) |
+| **Muốn triển khai** | §7.1 (serverctl) → §8 (bảo mật API key, CORS) |
 
 ---
 
 ## 10. FAQ
 
-**Q: Tại sao phải chạy Cloudflare Tunnel? Điện thoại cùng WiFi mà?**
-A: Không bắt buộc. Dùng `--local-only` để test trong LAN. Tunnel cần khi bạn muốn
-dùng 4G (ngoài nhà) — nó tạo URL HTTPS công khai mà không cần mở port router.
+**Q: Tại sao phải dùng Tailscale Funnel? Điện thoại cùng WiFi mà?**
+A: Không bắt buộc. Chỉ start service để test trong LAN. Funnel cần khi bạn muốn dùng
+4G (ngoài nhà) — nó tạo URL HTTPS công khai mà không cần mở port router. Funnel là
+public; dùng Tailscale Serve nếu chỉ muốn truy cập trong tailnet.
 
-**Q: Tôi chạy macOS/Linux nhưng `start_tunnel_and_server.py` không thấy cloudflared?**
-A: Script tự tải binary vào `../tools/` (hoặc `tools/`). Trên macOS bản `.tgz` được
-giải nén tự động. Nếu mạng công ty chặn GitHub, `ensure_cloudflared()` trả `None` và
-script tự chuyển về chế độ LAN.
+**Q: `tailscale funnel status` báo `No serve config`?**
+A: Funnel chưa bật. Chạy `bash scripts/serverctl.sh on` (hoặc
+`tailscale funnel --bg --yes 8000`) sau khi service đã healthy. Kiểm tra lại bằng
+`bash scripts/serverctl.sh status`.
 
 **Q: `/health` báo `device: "cpu"` nhưng tôi có GPU?**
 A: Xem `_resolve_effective_device()` ở §5.1. GPU của bạn có thể có Compute Capability

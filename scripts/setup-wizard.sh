@@ -280,19 +280,14 @@ write_env MAX_AUDIO_DURATION_S "$MAX_AUDIO_DURATION_S"
 write_env PHOASR_MODEL_ID "Qualcomm-AI-Research/PhoASR-whisper-small"
 write_env PHOASR_LOCAL_DIR "./models/phoasr"
 
-# ── Stage 4: Remote Cloudflare Tunnel ──────────────────────────────────────
-stage "Cloudflare Quick Tunnel (Remote 4G/Wi-Fi)"
-say "The system features zero-config Cloudflare Quick Tunneling."
-say "It exposes port $PORT over a secure, authenticated HTTPS/WSS URL without router port-forwarding."
-step "Cloudflare binary is automatically downloaded by backend/scripts/start_tunnel_and_server.py."
-note "No Cloudflare account or credit card required: Quick Tunnels are free and ephemeral."
-if confirm "Enable Cloudflare Quick Tunnel for remote mobile smartphone access?"; then
-  write_env ENABLE_CLOUDFLARE_TUNNEL "true"
-  say "✓ Cloudflare Tunnel enabled."
-else
-  write_env ENABLE_CLOUDFLARE_TUNNEL "false"
-  say "Local LAN only mode selected."
-fi
+# ── Stage 4: Tailscale Remote Access ───────────────────────────────────────
+stage "Tailscale Remote Access (4G/Wi-Fi)"
+say "Remote access is provided by Tailscale Funnel through scripts/serverctl.sh."
+step "Install Tailscale and sign in on this host if you have not already."
+step "Enable Funnel for your tailnet in the Tailscale admin console if required."
+note "Start later with: bash scripts/serverctl.sh on"
+note "Funnel is public; use Tailscale Serve instead for tailnet-only access."
+pause "Press Enter after reviewing Tailscale instructions"
 
 # ── Stage 5: Mobile Client (Expo) ──────────────────────────────────────────
 stage "Mobile Client Setup (React Native Expo)"
@@ -312,9 +307,10 @@ pause "Press Enter after reviewing mobile instructions"
 # ── Stage 6: Launch & Verification ─────────────────────────────────────────
 stage "Ready to Launch!"
 say "All environment variables and model paths have been configured in $ENV_FILE."
-step "To start the entire backend with Cloudflare Tunnel & Mobile auto-config:"
-say "  python backend/scripts/start_tunnel_and_server.py"
-note "  (or: python start_app.py from project root)"
+step "To start the backend and Tailscale Funnel:"
+say "  bash scripts/serverctl.sh on"
+note "  status: bash scripts/serverctl.sh status"
+step "Ensure mobile/src/config/api.ts points to your Tailscale hostname."
 step "Local health endpoint will be live at: http://localhost:$PORT/health"
 step "Interactive Swagger API docs at: http://localhost:$PORT/docs"
 step "Streaming WebSocket endpoint at: ws://localhost:$PORT/ws/stream"
