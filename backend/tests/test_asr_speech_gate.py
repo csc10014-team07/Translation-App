@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import numpy as np
-
 from app.models.asr_adapter import ASRAdapter, has_speech
 
 _SAMPLE_RATE = 16000
