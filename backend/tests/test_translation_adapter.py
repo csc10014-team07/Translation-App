@@ -11,6 +11,45 @@ from app.models.translation_adapter import (
 )
 
 
+def test_parse_translated_lines_handles_batching_formats():
+    parser = TranslationAdapter._parse_translated_lines
+
+    assert parser("[1] Hello\n[2] World", 2) == ["Hello", "World"]
+    assert parser("1. Hello\n2. World", 2) == ["Hello", "World"]
+    assert parser("Hello\nWorld", 2) == ["Hello", "World"]
+    assert parser("35.000 VND", 1) == ["35.000 VND"]
+    assert parser("Hello", 2) is None
+    assert parser("", 1) is None
+
+
+def test_translate_lines_parses_successful_batch(monkeypatch):
+    adapter = TranslationAdapter()
+
+    def fake_translate(text: str, **kwargs) -> str:
+        assert "[1]" in text
+        return "[1] Hello\n[2] World"
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["xin chào", "thế giới"], "en", "vi") == ["Hello", "World"]
+
+
+def test_translate_lines_falls_back_when_batch_cannot_be_split(monkeypatch):
+    adapter = TranslationAdapter()
+    calls: list[str] = []
+
+    def fake_translate(text: str, **kwargs) -> str:
+        calls.append(text)
+        if "\n" in text:
+            return "merged translation"
+        return f"T:{text}"
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["a", "b"], "en", "vi") == ["T:a", "T:b"]
+    assert any("\n" in call for call in calls)
+
+
 def test_context_presets_coverage():
     """Verify all 5 required presets plus variants exist in CONTEXT_PRESETS."""
     required = ["Formal", "Friendly", "Casual", "IT", "Technical", "Medical", "Travel"]

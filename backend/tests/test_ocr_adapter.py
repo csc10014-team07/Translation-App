@@ -3,7 +3,12 @@ from __future__ import annotations
 
 import io
 
-from app.models.ocr_adapter import build_text_boxes, detect_language, get_ocr_adapter
+from app.models.ocr_adapter import (
+    build_text_boxes,
+    build_text_regions,
+    detect_language,
+    get_ocr_adapter,
+)
 from PIL import Image, ImageDraw
 
 
@@ -62,6 +67,28 @@ def test_build_text_boxes_drops_invalid_shapes():
     raw = [[[10, 20], [30, 40]], [[-1, -1], [0, 0], [0, 0], [-1, -1]]]
     assert build_text_boxes(raw, image_width=100, image_height=100) == []
     assert build_text_boxes([], image_width=100, image_height=100) == []
+
+
+def test_build_text_regions_pairs_text_and_boxes():
+    raw = [
+        [[10, 20], [110, 22], [108, 60], [12, 58]],
+        [[20, 70], [120, 72], [118, 100], [22, 98]],
+    ]
+    regions = build_text_regions(raw, ["Xin chào", "Giá 35.000"], image_width=200, image_height=120)
+
+    assert [region["text"] for region in regions] == ["Xin chào", "Giá 35.000"]
+    assert [region["top"] for region in regions] == [20.0, 70.0]
+
+
+def test_build_text_regions_keeps_alignment_when_box_is_invalid():
+    raw = [
+        [[10, 20], [30, 40]],  # only two points: invalid, must be skipped
+        [[10, 10], [50, 10], [50, 40], [10, 40]],
+    ]
+    regions = build_text_regions(raw, ["dropped", "kept"], image_width=100, image_height=100)
+
+    assert len(regions) == 1
+    assert regions[0]["text"] == "kept"
 
 
 def test_ocr_adapter_extract_sample_menu():

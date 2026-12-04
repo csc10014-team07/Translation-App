@@ -47,6 +47,7 @@ class Settings(BaseSettings):
     PHOASR_MODEL_ID: str = "Qualcomm-AI-Research/PhoASR-whisper-small"
     PHOASR_LOCAL_DIR: str = "./models/phoasr"
     GEMMA_GGUF_PATH: str = "./models/gemma/translategemma-4b-it.Q5_K_M.gguf"
+    RAPIDOCR_MODEL_DIR: str = "./models/rapidocr"
 
     # ── Compute device ─────────────────────────────────────────────────────
     DEVICE: str = "cuda"
