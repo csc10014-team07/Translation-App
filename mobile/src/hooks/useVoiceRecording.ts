@@ -11,14 +11,58 @@
 import { useRef, useCallback, useEffect } from 'react';
 import { Audio } from 'expo-av';
 
+import {
+  VOICE_METERING_INTERVAL_MS,
+  VOICE_MIN_RECORDING_MS,
+  VOICE_MIN_SPEECH_DBFS,
+} from '../constants/voice';
+
 export interface UseVoiceRecordingResult {
   start: () => Promise<void>;
   stop: () => Promise<string | null>;
   cancel: () => Promise<void>;
+  /**
+   * False khi file ghi rõ ràng không có tiếng nói (quá ngắn hoặc metering
+   * luôn dưới ngưỡng). True khi không đủ dữ kiện để kết luận, để tránh
+   * chặn nhầm giọng nói thật.
+   */
+  hasSpeechEvidence: () => boolean;
 }
 
 export function useVoiceRecording(): UseVoiceRecordingResult {
   const recordingRef = useRef<Audio.Recording | null>(null);
+  const meteringSeenRef = useRef(false);
+  const speechSeenRef = useRef(false);
+  const durationMsRef = useRef(0);
+
+  const resetEvidence = useCallback(() => {
+    meteringSeenRef.current = false;
+    speechSeenRef.current = false;
+    durationMsRef.current = 0;
+  }, []);
+
+  const handleStatus = useCallback((status: Audio.RecordingStatus) => {
+    if (typeof status.durationMillis === 'number' && status.durationMillis > 0) {
+      durationMsRef.current = status.durationMillis;
+    }
+    const metering = status.metering;
+    if (typeof metering !== 'number' || !Number.isFinite(metering)) return;
+    meteringSeenRef.current = true;
+    if (metering >= VOICE_MIN_SPEECH_DBFS) {
+      speechSeenRef.current = true;
+    }
+  }, []);
+
+  const hasSpeechEvidence = useCallback(() => {
+    if (
+      durationMsRef.current > 0 &&
+      durationMsRef.current < VOICE_MIN_RECORDING_MS
+    ) {
+      return false;
+    }
+    if (meteringSeenRef.current) return speechSeenRef.current;
+    return true;
+  }, []);
 
   const start = useCallback(async () => {
     const permission = await Audio.requestPermissionsAsync();
@@ -31,11 +75,14 @@ export function useVoiceRecording(): UseVoiceRecordingResult {
       playsInSilentModeIOS: true,
     });
 
+    resetEvidence();
     const { recording } = await Audio.Recording.createAsync(
       Audio.RecordingOptionsPresets.HIGH_QUALITY,
+      handleStatus,
+      VOICE_METERING_INTERVAL_MS,
     );
     recordingRef.current = recording;
-  }, []);
+  }, [handleStatus, resetEvidence]);
 
   const stop = useCallback(async (): Promise<string | null> => {
     const recording = recordingRef.current;
@@ -76,5 +123,5 @@ export function useVoiceRecording(): UseVoiceRecordingResult {
     };
   }, [cancel]);
 
-  return { start, stop, cancel };
+  return { start, stop, cancel, hasSpeechEvidence };
 }
