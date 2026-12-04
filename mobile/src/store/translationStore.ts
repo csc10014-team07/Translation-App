@@ -6,7 +6,7 @@ import {
   synthesizeSpeech as apiSynthesizeSpeech,
   saveBase64Audio,
 } from '../services/api';
-import type { OCRBox } from '../services/api';
+import type { OCRBox, OCRLine } from '../services/api';
 import { StreamClient } from '../services/stream';
 import {
   startLiveAudioCapture,
@@ -78,6 +78,7 @@ export interface TranslationState {
   runOcrOnly: (imageUri: string) => Promise<{
     text: string;
     boxes: OCRBox[];
+    lines: OCRLine[];
     imageWidth: number;
     imageHeight: number;
   }>;
@@ -211,6 +212,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   runOcrOnly: async (imageUri: string): Promise<{
     text: string;
     boxes: OCRBox[];
+    lines: OCRLine[];
     imageWidth: number;
     imageHeight: number;
   }> => {
@@ -221,6 +223,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     return {
       text: (result.extracted_text ?? '').trim(),
       boxes: Array.isArray(result.boxes) ? result.boxes : [],
+      lines: Array.isArray(result.lines) ? result.lines : [],
       imageWidth: result.image_width ?? 0,
       imageHeight: result.image_height ?? 0,
     };

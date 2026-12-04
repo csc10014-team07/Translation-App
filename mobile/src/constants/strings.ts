@@ -178,6 +178,14 @@ export const strings = {
     retake: 'Chụp lại',
     detectedTitle: 'Đã nhận dạng chữ',
     detectedHint: (count: number): string => `Tìm thấy ${count} vùng chữ trong ảnh.`,
+    showOriginal: 'Xem chữ gốc',
+    showTranslation: 'Xem bản dịch',
+    detailTitle: 'Chi tiết vùng chữ',
+    lineOriginal: 'Chữ gốc',
+    lineTranslation: 'Bản dịch',
+    copyTranslation: 'Sao chép bản dịch',
+    copied: 'Đã sao chép',
+    closeDetail: 'Đóng',
     translate: 'Dịch',
     permissionTitle: 'Cần quyền dùng camera',
     permissionBody:
@@ -206,5 +214,7 @@ export const strings = {
     torch: 'Bật tắt đèn pin',
     shutter: 'Chụp ảnh',
     changeTarget: 'bấm để đổi ngôn ngữ',
+    toggleTranslation: 'Bật tắt lớp bản dịch trên ảnh',
+    ocrLine: 'Vùng chữ đã nhận dạng. Chạm để xem chi tiết.',
   },
 } as const;

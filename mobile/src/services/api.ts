@@ -41,6 +41,16 @@ export interface OCRBox {
   bottom: number;
 }
 
+export interface OCRLine {
+  text: string;
+  translated_text: string;
+  points: number[][];
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface OCRResponse {
   vietnamese_text: string;
   extracted_text?: string;
@@ -48,6 +58,7 @@ export interface OCRResponse {
   target_language?: string;
   translated_text?: string;
   boxes?: OCRBox[];
+  lines?: OCRLine[];
   image_width?: number;
   image_height?: number;
   elapsed_ms?: number;

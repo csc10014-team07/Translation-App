@@ -7,12 +7,14 @@ import {
   AppState,
   Linking,
   LayoutChangeEvent,
+  Modal,
   StyleSheet,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import type { CameraScreenProps } from '../navigation/types';
 import { useTheme } from '../theme/ThemeProvider';
@@ -23,9 +25,10 @@ import CornerFrame from '../components/CornerFrame';
 import PrimaryButton from '../components/PrimaryButton';
 import OutlineButton from '../components/OutlineButton';
 import TextRegionOverlay from '../components/TextRegionOverlay';
+import TranslatedTextOverlay from '../components/TranslatedTextOverlay';
 import { strings } from '../constants/strings';
 import { useTranslationStore, isNetworkError } from '../store/translationStore';
-import type { OCRBox } from '../services/api';
+import type { OCRBox, OCRLine } from '../services/api';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
 type CamState = 'ready' | 'processing' | 'detected' | 'error' | 'noPermission';
@@ -33,6 +36,7 @@ type CamState = 'ready' | 'processing' | 'detected' | 'error' | 'noPermission';
 interface OcrResult {
   text: string;
   boxes: OCRBox[];
+  lines: OCRLine[];
   imageWidth: number;
   imageHeight: number;
 }
@@ -72,6 +76,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
   // Kích thước vùng ảnh xem trước (đo bằng onLayout) để căn ô chữ OCR khớp ảnh.
   const [imageArea, setImageArea] = useState({ width: 0, height: 0 });
+  // Lớp hiển thị trên ảnh đã chụp: bản dịch (mặc định) hoặc chữ gốc.
+  const [showTranslations, setShowTranslations] = useState(true);
+  const [selectedLine, setSelectedLine] = useState<OCRLine | null>(null);
+  const [lineCopied, setLineCopied] = useState(false);
 
   const runOcrOnly = useTranslationStore((st) => st.runOcrOnly);
   const requestAutoTranslate = useTranslationStore((st) => st.requestAutoTranslate);
@@ -163,6 +171,9 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       ocrLanguageRef.current = inputLanguage;
 
       setCapturedUri(uri);
+      setShowTranslations(true);
+      setSelectedLine(null);
+      setLineCopied(false);
       setErrorMessage(strings.camera.failHint);
       setCamState('processing');
       turnOffTorch();
@@ -204,9 +215,24 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
     setCapturedUri(null);
     setOcrResult(null);
+    setShowTranslations(true);
+    setSelectedLine(null);
+    setLineCopied(false);
     setErrorMessage(strings.camera.failHint);
     setCamState('ready');
   }, []);
+
+  // ── Chạm vào một vùng chữ → mở chi tiết chữ gốc + bản dịch ──
+  const handleSelectLine = useCallback((line: OCRLine) => {
+    setSelectedLine(line);
+    setLineCopied(false);
+  }, []);
+
+  const handleCopyLine = useCallback(async () => {
+    if (!selectedLine) return;
+    await Clipboard.setStringAsync(selectedLine.translated_text || selectedLine.text);
+    setLineCopied(true);
+  }, [selectedLine]);
 
   // ── Nút chụp ──
   const handleCapture = useCallback(async () => {
@@ -246,6 +272,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   // ── Nút đóng: huỷ phiên hiện tại rồi quay lại ──
   const handleClose = useCallback(() => {
     ocrSessionRef.current += 1; // bỏ kết quả OCR của phiên này
+    setSelectedLine(null);
     turnOffTorch();
     navigation.goBack();
   }, [turnOffTorch, navigation]);
@@ -312,13 +339,24 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                   resizeMode={camState === 'detected' ? 'contain' : 'cover'}
                 />
                 {camState === 'detected' && ocrResult !== null ? (
-                  <TextRegionOverlay
-                    boxes={ocrResult.boxes}
-                    imageWidth={ocrResult.imageWidth}
-                    imageHeight={ocrResult.imageHeight}
-                    containerWidth={imageArea.width}
-                    containerHeight={imageArea.height}
-                  />
+                  showTranslations && ocrResult.lines.length > 0 ? (
+                    <TranslatedTextOverlay
+                      lines={ocrResult.lines}
+                      imageWidth={ocrResult.imageWidth}
+                      imageHeight={ocrResult.imageHeight}
+                      containerWidth={imageArea.width}
+                      containerHeight={imageArea.height}
+                      onPressLine={handleSelectLine}
+                    />
+                  ) : (
+                    <TextRegionOverlay
+                      boxes={ocrResult.boxes}
+                      imageWidth={ocrResult.imageWidth}
+                      imageHeight={ocrResult.imageHeight}
+                      containerWidth={imageArea.width}
+                      containerHeight={imageArea.height}
+                    />
+                  )
                 ) : (
                   <View style={[StyleSheet.absoluteFill, styles.dimOverlay]} />
                 )}
@@ -425,6 +463,25 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
               <ThemedText style={[styles.detectedHint, { color: cameraColors.descText }]}>
                 {strings.camera.detectedHint(ocrResult.boxes.length)}
               </ThemedText>
+              <Pressable
+                onPress={() => setShowTranslations((prev) => !prev)}
+                accessibilityRole="button"
+                accessibilityLabel={strings.accessibility.toggleTranslation}
+                style={styles.translationToggle}
+              >
+                <Ionicons
+                  name={showTranslations ? 'eye-off-outline' : 'eye-outline'}
+                  size={ms(20)}
+                  color={cameraColors.hintText}
+                />
+                <ThemedText
+                  style={[styles.translationToggleLabel, { color: cameraColors.hintText }]}
+                >
+                  {showTranslations
+                    ? strings.camera.showOriginal
+                    : strings.camera.showTranslation}
+                </ThemedText>
+              </Pressable>
               <View style={{ marginTop: vs(14) }}>
                 <PrimaryButton
                   label={strings.camera.translate}
@@ -564,6 +621,64 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
           </View>
         </View>
       )}
+
+      <Modal
+        visible={selectedLine !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSelectedLine(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            accessibilityLabel={strings.camera.closeDetail}
+            onPress={() => setSelectedLine(null)}
+          />
+          <View
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: cameraColors.bottomBar,
+                paddingBottom: s(21) + insets.bottom,
+              },
+            ]}
+          >
+            <View style={styles.modalHandle} />
+            <ThemedText style={[styles.modalTitle, { color: cameraColors.text }]}>
+              {strings.camera.detailTitle}
+            </ThemedText>
+
+            <ThemedText style={[styles.modalLabel, { color: cameraColors.descText }]}>
+              {strings.camera.lineOriginal}
+            </ThemedText>
+            <ThemedText style={[styles.modalBody, { color: cameraColors.text }]}>
+              {selectedLine?.text ?? ''}
+            </ThemedText>
+
+            <ThemedText style={[styles.modalLabel, { color: cameraColors.descText }]}>
+              {strings.camera.lineTranslation}
+            </ThemedText>
+            <ThemedText style={[styles.modalBody, { color: cameraColors.text }]}>
+              {selectedLine?.translated_text || strings.camera.failHint}
+            </ThemedText>
+
+            <View style={{ marginTop: vs(18) }}>
+              <PrimaryButton
+                label={
+                  lineCopied ? strings.camera.copied : strings.camera.copyTranslation
+                }
+                iconLeft={lineCopied ? 'checkmark' : 'copy-outline'}
+                onPress={handleCopyLine}
+              />
+              <View style={{ height: vs(10) }} />
+              <OutlineButton
+                label={strings.camera.closeDetail}
+                onPress={() => setSelectedLine(null)}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -732,6 +847,63 @@ const styles = StyleSheet.create({
   },
   permissionActions: {
     paddingHorizontal: s(21),
+  },
+
+  // ── Nút bật/tắt lớp bản dịch trên ảnh đã chụp ──
+  translationToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'center',
+    marginTop: vs(10),
+    paddingVertical: vs(6),
+    paddingHorizontal: s(12),
+    borderRadius: vs(18),
+    gap: s(6),
+  },
+  translationToggleLabel: {
+    fontSize: ms(14),
+    fontWeight: '700',
+  },
+
+  // ── Chi tiết vùng chữ (bottom sheet) ──
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+  },
+  modalCard: {
+    width: '100%',
+    borderTopLeftRadius: s(22),
+    borderTopRightRadius: s(22),
+    paddingHorizontal: s(21),
+    paddingTop: vs(10),
+  },
+  modalHandle: {
+    alignSelf: 'center',
+    width: s(42),
+    height: vs(4),
+    borderRadius: vs(2),
+    backgroundColor: cameraColors.descText,
+    opacity: 0.5,
+    marginBottom: vs(12),
+  },
+  modalTitle: {
+    fontSize: ms(20),
+    fontWeight: '700',
+    marginBottom: vs(14),
+  },
+  modalLabel: {
+    fontSize: ms(13),
+    fontWeight: '700',
+    textTransform: 'uppercase',
+    letterSpacing: ms(0.6),
+    marginTop: vs(10),
+  },
+  modalBody: {
+    fontSize: ms(17),
+    lineHeight: ms(24),
+    fontWeight: '500',
+    marginTop: vs(4),
   },
 
   // ── Lớp phủ đen mờ trên ảnh đã chụp (40%) ──
