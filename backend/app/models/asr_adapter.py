@@ -83,6 +83,67 @@ def load_audio_file(audio_path: str | Path, target_sr: int = 16000) -> tuple[np.
     return audio_data, duration
 
 
+def _frame_rms_dbfs(audio_data: np.ndarray, frame_length: int) -> np.ndarray:
+    """Return per-frame RMS in dBFS for a mono float32 signal."""
+    if audio_data.size == 0 or frame_length <= 0:
+        return np.empty(0, dtype=np.float32)
+    usable = audio_data.size - (audio_data.size % frame_length)
+    if usable == 0:
+        return np.empty(0, dtype=np.float32)
+    frames = audio_data[:usable].reshape(-1, frame_length).astype(np.float32)
+    rms = np.sqrt(np.mean(np.square(frames), axis=1))
+    return (20.0 * np.log10(np.maximum(rms, 1e-10))).astype(np.float32)
+
+
+def has_speech(
+    audio_data: np.ndarray,
+    sample_rate: int = 16000,
+    *,
+    frame_ms: int | None = None,
+    min_dbfs: float | None = None,
+    noise_margin_db: float | None = None,
+    min_speech_ms: float | None = None,
+) -> bool:
+    """Return True when the clip holds enough energy above its noise floor.
+
+    Whisper-family models generate plausible text for silence or steady noise,
+    so callers must gate non-speech audio before running the model. This is a
+    lightweight energy VAD, not a speech/non-speech classifier.
+    """
+    frame_ms = settings.ASR_VAD_FRAME_MS if frame_ms is None else frame_ms
+    min_dbfs = settings.ASR_VAD_MIN_DBFS if min_dbfs is None else min_dbfs
+    noise_margin_db = (
+        settings.ASR_VAD_NOISE_MARGIN_DB
+        if noise_margin_db is None
+        else noise_margin_db
+    )
+    min_speech_ms = (
+        settings.ASR_VAD_MIN_SPEECH_MS if min_speech_ms is None else min_speech_ms
+    )
+
+    audio = np.asarray(audio_data, dtype=np.float32).flatten()
+    if audio.size == 0:
+        return False
+
+    frame_length = max(1, int(sample_rate * frame_ms / 1000))
+    frame_db = _frame_rms_dbfs(audio, frame_length)
+    if frame_db.size == 0:
+        return False
+
+    total_ms = float(frame_db.size) * float(frame_ms)
+    noise_floor_db = float(np.percentile(frame_db, 10))
+    threshold_db = max(float(min_dbfs), noise_floor_db + float(noise_margin_db))
+    voiced_ms = float(np.count_nonzero(frame_db > threshold_db)) * float(frame_ms)
+    if voiced_ms >= float(min_speech_ms):
+        return True
+
+    # Clips shorter than two speech windows cannot yield a stable noise floor;
+    # fall back to the loudest frame so a single short word still passes.
+    if total_ms < float(min_speech_ms) * 2.0:
+        return float(np.max(frame_db)) >= float(min_dbfs)
+    return False
+
+
 class ASRAdapter:
     """High-accuracy Vietnamese ASR adapter using PhoASR-whisper-small."""
 
@@ -132,16 +193,33 @@ class ASRAdapter:
         Avoids re-reading/re-decoding the audio when the caller already holds
         the samples in memory (e.g. raw PCM from the streaming endpoint).
         """
-        self.load()
+        audio = np.asarray(audio_data, dtype=np.float32).flatten()
         if duration is None:
-            duration = round(float(len(audio_data) / 16000), 2)
+            duration = round(float(audio.size / 16000), 2)
 
+        # Gate silence/noise before loading or running Whisper. Without this the
+        # model invents fluent text for non-speech audio (hallucination).
+        if not has_speech(audio):
+            peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+            logger.info(
+                "ASR skipped: no speech detected (duration=%.2fs peak=%.4f)",
+                duration,
+                peak,
+            )
+            return {
+                "text": "",
+                "language": "vi",
+                "duration": duration,
+                "word_timestamps": None,
+            }
+
+        self.load()
         generate_kwargs = {
             "task": "transcribe",
             "language": "vi",
         }
         with self._lock:
-            res = self._pipe(audio_data, generate_kwargs=generate_kwargs)
+            res = self._pipe(audio, generate_kwargs=generate_kwargs)
         text = res.get("text", "").strip()
 
         return {

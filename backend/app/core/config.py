@@ -58,6 +58,12 @@ class Settings(BaseSettings):
     # ── Audio constraints ──────────────────────────────────────────────────
     MAX_AUDIO_DURATION_S: float = 30.0
 
+    # ── ASR speech gate (reject silence/noise before Whisper) ──────────────
+    ASR_VAD_FRAME_MS: int = 30
+    ASR_VAD_MIN_DBFS: float = -45.0
+    ASR_VAD_NOISE_MARGIN_DB: float = 8.0
+    ASR_VAD_MIN_SPEECH_MS: float = 200.0
+
     # ── Online fallback ────────────────────────────────────────────────────
     ALLOW_ONLINE_FALLBACK: bool = False
 
