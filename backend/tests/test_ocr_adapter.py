@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import io
 
-from app.models.ocr_adapter import detect_language, get_ocr_adapter
+from app.models.ocr_adapter import build_text_boxes, detect_language, get_ocr_adapter
 from PIL import Image, ImageDraw
 
 
@@ -30,6 +30,38 @@ def test_detect_language_chinese():
 def test_detect_language_empty():
     assert detect_language("") == "en"
     assert detect_language("   ") == "en"
+
+
+def test_build_text_boxes_returns_four_corners_rect():
+    raw = [[[10, 20], [110, 22], [108, 60], [12, 58]]]
+    boxes = build_text_boxes(raw, image_width=200, image_height=100)
+
+    assert len(boxes) == 1
+    box = boxes[0]
+    assert box["rect"] == [[10.0, 20.0], [110.0, 20.0], [110.0, 60.0], [10.0, 60.0]]
+    assert box["left"] == 10.0
+    assert box["top"] == 20.0
+    assert box["right"] == 110.0
+    assert box["bottom"] == 60.0
+
+
+def test_build_text_boxes_keeps_multiple_regions_and_clamps():
+    raw = [
+        [[-5, -5], [60, 5], [58, 40], [-3, 38]],
+        [[80, 50], [250, 52], [248, 90], [82, 88]],
+    ]
+    boxes = build_text_boxes(raw, image_width=200, image_height=100)
+
+    assert len(boxes) == 2
+    assert boxes[0]["left"] == 0.0
+    assert boxes[0]["top"] == 0.0
+    assert boxes[1]["right"] == 200.0
+
+
+def test_build_text_boxes_drops_invalid_shapes():
+    raw = [[[10, 20], [30, 40]], [[-1, -1], [0, 0], [0, 0], [-1, -1]]]
+    assert build_text_boxes(raw, image_width=100, image_height=100) == []
+    assert build_text_boxes([], image_width=100, image_height=100) == []
 
 
 def test_ocr_adapter_extract_sample_menu():

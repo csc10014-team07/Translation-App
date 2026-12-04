@@ -24,7 +24,15 @@ class OCRResponse(BaseModel):
     )
     boxes: list[Any] = Field(
         default_factory=list,
-        description="Bounding box coordinates for detected text regions.",
+        description="Bounding boxes for detected text regions (4-corner rectangles).",
+    )
+    image_width: int = Field(
+        default=0,
+        description="Width of the source image in pixels (for overlay scaling).",
+    )
+    image_height: int = Field(
+        default=0,
+        description="Height of the source image in pixels (for overlay scaling).",
     )
     elapsed_ms: float = Field(
         default=0.0,

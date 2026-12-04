@@ -10,6 +10,42 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+def build_text_boxes(
+    raw_boxes: list[Any], image_width: int, image_height: int
+) -> list[dict[str, Any]]:
+    """Convert RapidOCR detections into axis-aligned 4-corner boxes.
+
+    Every box holds four corners in pixel coordinates ordered top-left,
+    top-right, bottom-right, bottom-left, so one uploaded image can carry
+    many independent text regions.
+    """
+    result: list[dict[str, Any]] = []
+    for raw in raw_boxes or []:
+        try:
+            points = [[float(p[0]), float(p[1])] for p in raw]
+        except Exception:
+            continue
+        if len(points) != 4:
+            continue
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        left = max(0.0, min(xs))
+        top = max(0.0, min(ys))
+        right = min(float(image_width), max(xs))
+        bottom = min(float(image_height), max(ys))
+        if right <= left or bottom <= top:
+            continue
+        result.append({
+            "points": points,
+            "rect": [[left, top], [right, top], [right, bottom], [left, bottom]],
+            "left": left,
+            "top": top,
+            "right": right,
+            "bottom": bottom,
+        })
+    return result
+
+
 def detect_language(text: str) -> str:
     """Heuristic / frequency auto-language detector for Vietnamese, English, Chinese, Japanese."""
     if not text.strip():

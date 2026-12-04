@@ -22,16 +22,26 @@ import IconCircleButton from '../components/IconCircleButton';
 import CornerFrame from '../components/CornerFrame';
 import PrimaryButton from '../components/PrimaryButton';
 import OutlineButton from '../components/OutlineButton';
+import TextRegionOverlay from '../components/TextRegionOverlay';
 import { strings } from '../constants/strings';
 import { useTranslationStore, isNetworkError } from '../store/translationStore';
+import type { OCRBox } from '../services/api';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
-type CamState = 'ready' | 'processing' | 'error' | 'noPermission';
+type CamState = 'ready' | 'processing' | 'detected' | 'error' | 'noPermission';
+
+interface OcrResult {
+  text: string;
+  boxes: OCRBox[];
+  imageWidth: number;
+  imageHeight: number;
+}
 
 /** Khoảng cách đáy khung ngắm theo từng trạng thái (dp). */
 const FRAME_BOTTOM: Record<CamState, number> = {
   ready: 165,
   processing: 130,
+  detected: 165,
   error: 165,
   noPermission: 165,
 };
@@ -40,6 +50,7 @@ const FRAME_BOTTOM: Record<CamState, number> = {
 const FRAME_COLOR: Record<CamState, string> = {
   ready: cameraColors.frameWhite,
   processing: cameraColors.frameYellow,
+  detected: cameraColors.frameWhite,
   error: cameraColors.frameRed,
   noPermission: cameraColors.frameWhite,
 };
@@ -54,10 +65,13 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const [camState, setCamState] = useState<CamState>('ready');
   const [torchOn, setTorchOn] = useState(false);
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
+  const [ocrResult, setOcrResult] = useState<OcrResult | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>(strings.camera.failHint);
   // Chiều cao thực tế của thanh/panel dưới (đo bằng onLayout) để khung ngắm
   // không chồng lên trên máy thấp hoặc khi chữ hệ thống phóng to.
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
+  // Kích thước vùng ảnh xem trước (đo bằng onLayout) để căn ô chữ OCR khớp ảnh.
+  const [imageArea, setImageArea] = useState({ width: 0, height: 0 });
 
   const runOcrOnly = useTranslationStore((st) => st.runOcrOnly);
   const requestAutoTranslate = useTranslationStore((st) => st.requestAutoTranslate);
@@ -131,9 +145,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   useEffect(() => {
     if (ocrLanguageRef.current === inputLanguage) return;
     ocrLanguageRef.current = inputLanguage;
-    if (camState === 'processing') {
+    if (camState === 'processing' || camState === 'detected') {
       ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
       setCapturedUri(null);
+      setOcrResult(null);
       setErrorMessage(strings.camera.failHint);
       setCamState('ready');
     }
@@ -154,11 +169,11 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
 
       void (async () => {
         try {
-          const text = await runOcrOnly(uri);
+          const result = await runOcrOnly(uri);
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
-          if (text.length >= 1) {
-            requestAutoTranslate(text);
-            navigation.goBack();
+          if (result.text.length >= 1) {
+            setOcrResult(result);
+            setCamState('detected');
             return;
           }
           // Chữ rỗng → lỗi "không nhận dạng được".
@@ -173,13 +188,22 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         }
       })();
     },
-    [runOcrOnly, requestAutoTranslate, navigation, turnOffTorch, inputLanguage],
+    [runOcrOnly, turnOffTorch, inputLanguage],
   );
+
+  // ── Nút "Dịch": gửi chữ đã nhận dạng vào luồng dịch ──
+  const handleTranslateDetected = useCallback(() => {
+    if (!ocrResult) return;
+    ocrSessionRef.current += 1; // chốt phiên, không nhận thêm kết quả cũ
+    requestAutoTranslate(ocrResult.text);
+    navigation.goBack();
+  }, [ocrResult, requestAutoTranslate, navigation]);
 
   // ── Nút "Chụp lại": quay lại xem trước ──
   const handleRetake = useCallback(() => {
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
     setCapturedUri(null);
+    setOcrResult(null);
     setErrorMessage(strings.camera.failHint);
     setCamState('ready');
   }, []);
@@ -239,6 +263,17 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     [],
   );
 
+  // Đo vùng ảnh xem trước để đặt ô chữ OCR đúng theo ảnh (resizeMode contain).
+  const handleImageAreaLayout = useCallback(
+    (e: LayoutChangeEvent) => {
+      const { width, height } = e.nativeEvent.layout;
+      setImageArea((prev) =>
+        prev.width === width && prev.height === height ? prev : { width, height },
+      );
+    },
+    [],
+  );
+
   // Mép dưới khung ngắm: giữ khoảng cách thiết kế (vs + inset) làm mức tối
   // thiểu, chỉ nâng lên khi thanh/panel dưới thực tế cao hơn (máy thấp, chữ
   // hệ thống phóng to) để khung không chồng lên nội dung. Kẹp lại để khung
@@ -260,17 +295,33 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       {isCameraState ? (
         /* ═══════════ TRẠNG THÁI CAMERA (ready / processing / error) ═══════════ */
         <>
-          {/* Nền xem trước: ảnh đã chụp (processing/error) hoặc camera (ready) */}
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: cameraColors.background }]}>
+          {/* Nền xem trước: ảnh đã chụp (processing/error/detected) hoặc camera (ready) */}
+          <View
+            onLayout={handleImageAreaLayout}
+            style={[
+              StyleSheet.absoluteFill,
+              camState === 'detected' && { bottom: bottomOverlayHeight },
+              { backgroundColor: cameraColors.background },
+            ]}
+          >
             {capturedUri !== null ? (
               <>
                 <Image
                   source={{ uri: capturedUri }}
                   style={StyleSheet.absoluteFill}
-                  resizeMode="cover"
+                  resizeMode={camState === 'detected' ? 'contain' : 'cover'}
                 />
-                {/* Lớp phủ đen mờ 40% */}
-                <View style={[StyleSheet.absoluteFill, styles.dimOverlay]} />
+                {camState === 'detected' && ocrResult !== null ? (
+                  <TextRegionOverlay
+                    boxes={ocrResult.boxes}
+                    imageWidth={ocrResult.imageWidth}
+                    imageHeight={ocrResult.imageHeight}
+                    containerWidth={imageArea.width}
+                    containerHeight={imageArea.height}
+                  />
+                ) : (
+                  <View style={[StyleSheet.absoluteFill, styles.dimOverlay]} />
+                )}
               </>
             ) : (
               <CameraView
@@ -282,13 +333,15 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
             )}
           </View>
 
-          {/* Khung ngắm — bám theo thanh/panel dưới đo được để không chồng lên */}
-          <CornerFrame
-            color={FRAME_COLOR[camState]}
-            top={93}
-            topExtra={insets.top}
-            bottomOverride={frameBottom}
-          />
+          {/* Khung ngắm — chỉ hiển thị khi đang chụp/quét, ẩn khi xem vùng chữ */}
+          {camState !== 'detected' && (
+            <CornerFrame
+              color={FRAME_COLOR[camState]}
+              top={93}
+              topExtra={insets.top}
+              bottomOverride={frameBottom}
+            />
+          )}
 
           {/* Nút đóng — góc trên-trái */}
           <View style={[styles.closeButtonWrap, { top: insets.top + vs(12) }]}>
@@ -302,11 +355,13 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
           </View>
 
           {/* Viên thuốc gợi ý — giữa phía trên */}
-          <View style={[styles.pillWrap, { top: insets.top + vs(16) }]} pointerEvents="none">
-            <View style={[styles.pill, { backgroundColor: cameraColors.pill }]}>
-              <ThemedText style={styles.pillText}>{strings.camera.pill}</ThemedText>
+          {camState !== 'detected' && (
+            <View style={[styles.pillWrap, { top: insets.top + vs(16) }]} pointerEvents="none">
+              <View style={[styles.pill, { backgroundColor: cameraColors.pill }]}>
+                <ThemedText style={styles.pillText}>{strings.camera.pill}</ThemedText>
+              </View>
             </View>
-          </View>
+          )}
 
           {/* Thanh dưới */}
           {camState === 'ready' && (
@@ -350,6 +405,40 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                 accessibilityLabel={strings.accessibility.torch}
                 onPress={() => setTorchOn((prev) => !prev)}
               />
+            </View>
+          )}
+
+          {camState === 'detected' && ocrResult !== null && (
+            <View
+              onLayout={handleBottomOverlayLayout}
+              style={[
+                styles.detectedPanel,
+                {
+                  paddingBottom: s(21) + insets.bottom,
+                  backgroundColor: cameraColors.bottomBar,
+                },
+              ]}
+            >
+              <ThemedText style={[styles.detectedTitle, { color: cameraColors.text }]}>
+                {strings.camera.detectedTitle}
+              </ThemedText>
+              <ThemedText style={[styles.detectedHint, { color: cameraColors.descText }]}>
+                {strings.camera.detectedHint(ocrResult.boxes.length)}
+              </ThemedText>
+              <View style={{ marginTop: vs(14) }}>
+                <PrimaryButton
+                  label={strings.camera.translate}
+                  iconLeft="language-outline"
+                  onPress={handleTranslateDetected}
+                />
+                <View style={{ height: vs(10) }} />
+                <OutlineButton
+                  label={strings.camera.retake}
+                  iconLeft="refresh"
+                  tone="dark"
+                  onPress={handleRetake}
+                />
+              </View>
             </View>
           )}
 
@@ -556,6 +645,25 @@ const styles = StyleSheet.create({
   processingHint: {
     fontSize: ms(14),
     fontWeight: '400',
+  },
+
+  // Detected (OCR boxes review)
+  detectedPanel: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: s(21),
+    paddingTop: s(18),
+  },
+  detectedTitle: {
+    fontSize: ms(17),
+    fontWeight: '700',
+  },
+  detectedHint: {
+    fontSize: ms(14),
+    fontWeight: '400',
+    marginTop: vs(4),
   },
 
   // Error

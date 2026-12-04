@@ -176,6 +176,9 @@ export const strings = {
     failTitle: 'Không nhận dạng được chữ nào',
     failHint: 'Thử ở nơi đủ sáng, giữ máy thẳng và gần chữ hơn.',
     retake: 'Chụp lại',
+    detectedTitle: 'Đã nhận dạng chữ',
+    detectedHint: (count: number): string => `Tìm thấy ${count} vùng chữ trong ảnh.`,
+    translate: 'Dịch',
     permissionTitle: 'Cần quyền dùng camera',
     permissionBody:
       'Để quét chữ trong ảnh, hãy cho phép Dịch & Đọc dùng camera. Ảnh chỉ dùng để nhận dạng, không được lưu.',

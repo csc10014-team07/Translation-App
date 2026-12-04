@@ -13,6 +13,7 @@ from PIL import Image
 from app.api.deps import dep_model_manager
 from app.core.vram_monitor import vram_tracker
 from app.models.manager import ModelManager
+from app.models.ocr_adapter import build_text_boxes
 from app.schemas.ocr import OCRResponse
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,8 @@ async def ocr_image(
     try:
         with Image.open(io.BytesIO(image_bytes)) as pil_img:
             pil_img.verify()
+        with Image.open(io.BytesIO(image_bytes)) as pil_img:
+            image_width, image_height = pil_img.size
     except Exception as exc:
         logger.warning("Invalid or corrupted image uploaded: %s", exc)
         raise HTTPException(
@@ -105,6 +108,7 @@ async def ocr_image(
         ) from exc
 
     ocr_ms = (time.monotonic() - ocr_started) * 1000
+    text_boxes = build_text_boxes(boxes, image_width, image_height)
 
     # ── 5. Stage 2: Context-Aware Translation ──────────────────────────────
     resolved_target = (target_language or "").strip()
@@ -153,7 +157,9 @@ async def ocr_image(
         detected_language=detected_lang or "en",
         target_language=resolved_target,
         translated_text=translated_text,
-        boxes=boxes,
+        boxes=text_boxes,
+        image_width=image_width,
+        image_height=image_height,
         elapsed_ms=round(elapsed_ms, 2),
         vietnamese_text=vietnamese_text,
     )
