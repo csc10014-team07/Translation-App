@@ -637,6 +637,7 @@ class TranslationAdapter:
                 for buffered in buffer:
                     emitted_any = True
                     yield buffered
+                return
         except TranslationValidationError:
             raise
         except Exception as e:

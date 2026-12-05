@@ -1,6 +1,7 @@
 """TTS Adapter providing Hybrid Voice-Cloning and Natural Neural Speech."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import tempfile
@@ -291,22 +292,30 @@ class TTSAdapter:
         """
         lang_lower = language.strip().lower()
         is_vietnamese = lang_lower in ("vi", "vietnamese", "vie")
-        
-        # Check if explicit engine requested
+
+        # Explicit engine selection
         if preferred_engine:
             preferred_lower = preferred_engine.lower()
             if preferred_lower == "pocket_tts":
                 canonical_lang = POCKET_TTS_LANG_MAP.get(lang_lower)
                 if not canonical_lang:
                     raise ValueError(f"Pocket TTS does not support language: {language}")
-                return self._synthesize_pocket_tts(text, canonical_lang, reference_audio_path, voice_style)
-            elif preferred_lower == "edge_tts":
+                loop = asyncio.get_running_loop()
+                return await loop.run_in_executor(
+                    None,
+                    self._synthesize_pocket_tts,
+                    text,
+                    canonical_lang,
+                    reference_audio_path,
+                    voice_style,
+                )
+            if preferred_lower == "edge_tts":
                 if not settings.EDGE_TTS_ENABLED:
                     raise RuntimeError("Edge-TTS is disabled (EDGE_TTS_ENABLED=false)")
                 if not self._is_edge_language_supported(language):
                     raise ValueError(f"Unknown Edge-TTS language: {language}")
                 return await self._synthesize_edge_tts(text, language, voice_style)
-        
+
         # Vietnamese always uses Edge-TTS
         if is_vietnamese:
             if not settings.EDGE_TTS_ENABLED:
@@ -314,16 +323,23 @@ class TTSAdapter:
             if not self._is_edge_language_supported(language):
                 raise ValueError(f"Unknown Edge-TTS language: {language}")
             return await self._synthesize_edge_tts(text, language, voice_style)
-        
-        # Pocket TTS languages: use Pocket TTS if reference audio is provided
+
+        # Pocket TTS languages: use Pocket TTS when a real reference audio exists
         canonical_lang = POCKET_TTS_LANG_MAP.get(lang_lower)
-        if canonical_lang:
-            if reference_audio_path is not None:
-                ref_path = Path(reference_audio_path) if reference_audio_path else None
-                if ref_path is not None and ref_path.exists():
-                    return self._synthesize_pocket_tts(text, canonical_lang, reference_audio_path, voice_style)
-        
-        # Default: use Edge-TTS for all other cases
+        if canonical_lang and reference_audio_path is not None:
+            ref_path = Path(reference_audio_path)
+            if ref_path.exists():
+                loop = asyncio.get_running_loop()
+                return await loop.run_in_executor(
+                    None,
+                    self._synthesize_pocket_tts,
+                    text,
+                    canonical_lang,
+                    reference_audio_path,
+                    voice_style,
+                )
+
+        # Default: Edge-TTS
         if not settings.EDGE_TTS_ENABLED:
             raise RuntimeError("Edge-TTS is disabled (EDGE_TTS_ENABLED=false)")
         if not self._is_edge_language_supported(language):

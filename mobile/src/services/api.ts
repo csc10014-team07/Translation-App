@@ -146,6 +146,7 @@ export async function ocrImage(
   targetLanguage?: string,
   contextPreset?: string,
   customContext?: string,
+  translate: boolean = true,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const fileName = imageUri.split('/').pop() ?? 'image.jpg';
@@ -156,6 +157,7 @@ export async function ocrImage(
   if (targetLanguage) form.append('target_language', targetLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);
+  if (!translate) form.append('translate', 'false');
 
   const response = await apiClient.post<OCRResponse>('/api/ocr', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
@@ -313,5 +315,6 @@ export async function saveBase64Audio(
     // Ignore cleanup errors
   }
 
+  lastTtsAudioUri = uri;
   return uri;
 }

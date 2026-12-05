@@ -202,11 +202,20 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  runOcrOnly: async (imageUri: string): Promise<string> => {
-    // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
-    const { targetLanguage } = get();
-    const result = await apiOcrImage(imageUri, targetLanguage || undefined);
-    return (result.extracted_text ?? '').trim();
+  runOcrOnly: async (imageUri: string): Promise<{
+    text: string;
+    boxes: OCRBox[];
+    imageWidth: number;
+    imageHeight: number;
+  }> => {
+    // Extract text and box coordinates only. Skip stage-2 translation.
+    const result = await apiOcrImage(imageUri, undefined, undefined, undefined, false);
+    return {
+      text: (result.extracted_text ?? '').trim(),
+      boxes: Array.isArray(result.boxes) ? result.boxes : [],
+      imageWidth: result.image_width ?? 0,
+      imageHeight: result.image_height ?? 0,
+    };
   },
 
   translate: async () => {
@@ -218,6 +227,12 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
 
     const { context, contextPreset } = buildContext(tones, contextNote);
+    const note = contextNote.trim();
+    // Send note as custom_context so backend combines it with a preset (backend
+    // ignores `context` when a preset is set). Keep `context` for multi-tone labels.
+    const contextPresetToSend = contextPreset || undefined;
+    const customContextToSend = note || undefined;
+    const contextToSend = context || undefined;
 
     set({
       isTranslating: true,
@@ -230,8 +245,9 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         vietnameseText,
         targetLanguage,
         inputLanguage,
-        context || undefined,
-        contextPreset,
+        contextToSend,
+        contextPresetToSend,
+        customContextToSend,
       );
       set({
         translatedText: result.translated_text,
