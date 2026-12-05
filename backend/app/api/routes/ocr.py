@@ -33,12 +33,13 @@ _MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
     ),
 )
 async def ocr_image(
-    image: UploadFile = File(...),  # noqa: B008
-    target_language: str | None = Form(None),
-    source_language: str | None = Form(None),
-    context_preset: str = Form("General"),
+    image: UploadFile = File(...),
+    target_language: str = Form(""),
+    source_language: str = Form(""),
+    context_preset: str = Form(""),
     custom_context: str = Form(""),
-    manager: ModelManager = Depends(dep_model_manager),  # noqa: B008
+    translate: bool = Form(True),
+    manager: ModelManager = Depends(dep_model_manager),
 ) -> OCRResponse:
     """Run two-stage image translation: RapidOCR extraction + TranslateGemma context translation."""
     t0 = time.monotonic()
@@ -116,7 +117,7 @@ async def ocr_image(
     resolved_source = (source_language or "").strip() or detected_lang
 
     translated_text = ""
-    if extracted_text.strip():
+    if translate and extracted_text.strip():
         try:
             translation = await manager.get_translation()
             raw_res = await asyncio.get_event_loop().run_in_executor(

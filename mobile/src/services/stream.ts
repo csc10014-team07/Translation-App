@@ -54,6 +54,8 @@ export class StreamClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private intentionalClose = false;
   private intentionalReason = '';
+  private pendingAudio: ArrayBuffer[] = [];
+  private static readonly MAX_PENDING_AUDIO_BYTES = 512 * 1024;
 
   constructor(options: StreamOptions = {}) {
     this.options = options;
@@ -85,6 +87,7 @@ export class StreamClient {
           this.ws?.send(JSON.stringify(handshake));
           this.intentionalClose = false;
           this.startHeartbeat();
+          this.flushPendingAudio();
           settle(() => resolve());
         };
 
@@ -163,9 +166,33 @@ export class StreamClient {
     this.disconnect();
   }
 
+  private flushPendingAudio(): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    const queued = this.pendingAudio;
+    this.pendingAudio = [];
+    for (const chunk of queued) {
+      try {
+        this.ws.send(chunk);
+      } catch {
+        // Ignore send errors during close/race.
+      }
+    }
+  }
+
   sendAudioChunk(chunk: ArrayBuffer | Uint8Array): void {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+    if (!this.ws) return;
+    if (this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(chunk);
+      return;
+    }
+    if (this.ws.readyState === WebSocket.CONNECTING) {
+      const bytes = chunk instanceof Uint8Array
+        ? chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength)
+        : chunk.slice(0);
+      const pendingBytes = this.pendingAudio.reduce((sum, item) => sum + item.byteLength, 0);
+      if (pendingBytes + bytes.byteLength <= StreamClient.MAX_PENDING_AUDIO_BYTES) {
+        this.pendingAudio.push(bytes as ArrayBuffer);
+      }
     }
   }
 
@@ -204,6 +231,7 @@ export class StreamClient {
       clearTimeout(this.stopTimer);
       this.stopTimer = null;
     }
+    this.pendingAudio = [];
     if (this.ws) {
       this.intentionalClose = true;
       this.intentionalReason = reason;
