@@ -403,13 +403,8 @@ export function useVoiceSession(): UseVoiceSessionResult {
 
       setDiagnostic('Đang kết nối WS…');
       try {
-        await client.connect();
-        if (sessionIdRef.current !== sessionId) {
-          client.disconnect('session-stale');
-          return;
-        }
-        setDiagnostic('WS đã mở, đang mở micro…');
-        await startLiveAudioCapture(
+        const connectPromise = client.connect();
+        const micPromise = startLiveAudioCapture(
           (chunk) => {
             if (sessionIdRef.current === sessionId) {
               client.sendAudioChunk(chunk);
@@ -419,7 +414,11 @@ export function useVoiceSession(): UseVoiceSessionResult {
             if (sessionIdRef.current === sessionId) setDiagnostic(msg);
           },
         );
-        if (sessionIdRef.current !== sessionId) return;
+        await Promise.all([connectPromise, micPromise]);
+        if (sessionIdRef.current !== sessionId) {
+          client.disconnect('session-stale');
+          return;
+        }
         setDiagnostic('Micro đang gửi dữ liệu.');
         captureModeRef.current = 'live';
         // Bắt đầu đếm giờ SAU khi capture đã mở thành công

@@ -243,24 +243,32 @@ class TTSAdapter:
 
         voice, voice_note = self._resolve_edge_voice(language, voice_style)
 
-        connector = aiohttp.TCPConnector(limit=10, force_close=True, limit_per_host=5)
-        comm = edge_tts.Communicate(
-            text,
-            voice,
-            connector=connector,
-            connect_timeout=10,
-            receive_timeout=20,
-        )
-        with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False, mode='wb') as tmp:
-            tmp_path = tmp.name
-        try:
-            await comm.save(tmp_path)
-            data, sr = sf.read(tmp_path)
-            if data.ndim > 1:
-                data = data.mean(axis=1)
-            audio_arr = data.astype(np.float32)
-        finally:
-            Path(tmp_path).unlink(missing_ok=True)
+        def _run_edge_tts() -> tuple[np.ndarray, int]:
+            import asyncio as _asyncio
+
+            async def _synth() -> tuple[np.ndarray, int]:
+                connector = aiohttp.TCPConnector(limit=10, force_close=True, limit_per_host=5)
+                comm = edge_tts.Communicate(
+                    text,
+                    voice,
+                    connector=connector,
+                    connect_timeout=10,
+                    receive_timeout=20,
+                )
+                with tempfile.NamedTemporaryFile(suffix=".mp3", delete=False, mode='wb') as tmp:
+                    tmp_path = tmp.name
+                try:
+                    await comm.save(tmp_path)
+                    data, sr = await _asyncio.to_thread(sf.read, tmp_path)
+                    if data.ndim > 1:
+                        data = data.mean(axis=1)
+                    return data.astype(np.float32), int(sr)
+                finally:
+                    Path(tmp_path).unlink(missing_ok=True)
+
+            return _asyncio.run(_synth())
+
+        audio_arr, sr = await asyncio.to_thread(_run_edge_tts)
         return TTSResult(
             audio_arr,
             sr,

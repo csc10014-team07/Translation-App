@@ -321,6 +321,25 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       translatedLanguage: targetLanguage || 'en',
     });
 
+    let deltaBuffer = '';
+    let deltaTimer: ReturnType<typeof setTimeout> | null = null;
+    const flushDelta = () => {
+      if (!deltaBuffer || sessionId !== streamSessionId) {
+        deltaBuffer = '';
+        return;
+      }
+      const token = deltaBuffer;
+      deltaBuffer = '';
+      set((s) => ({ translatedText: s.translatedText + token }));
+    };
+    const scheduleDeltaFlush = () => {
+      if (deltaTimer) return;
+      deltaTimer = setTimeout(() => {
+        deltaTimer = null;
+        flushDelta();
+      }, 60);
+    };
+
     const client = new StreamClient({
       sourceLang: inputLanguage,
       targetLang: targetLanguage || DEFAULT_TARGET_CODE,
@@ -334,11 +353,15 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       },
       onTransDelta: (token) => {
         if (sessionId === streamSessionId) {
-          set((s) => ({ translatedText: s.translatedText + token }));
+          deltaBuffer += token;
+          scheduleDeltaFlush();
         }
       },
       onTransFinal: (text) => {
-        if (sessionId === streamSessionId) set({ translatedText: text });
+        if (sessionId !== streamSessionId) return;
+        if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
+        deltaBuffer = '';
+        set({ translatedText: text });
       },
       onAudioChunk: async (b64) => {
         if (sessionId !== streamSessionId) return;
@@ -351,6 +374,8 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       },
       onError: (err) => {
         if (sessionId !== streamSessionId) return;
+        if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
+        deltaBuffer = '';
         streamSessionId += 1;
         stopLiveAudioCapture();
         client.disconnect();
@@ -358,22 +383,20 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       },
       onClose: () => {
         if (sessionId !== streamSessionId) return;
+        if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
+        deltaBuffer = '';
         stopLiveAudioCapture();
         set({ isStreaming: false });
       },
     });
 
     try {
-      await client.connect(customUrl);
-
-      if (sessionId !== streamSessionId || !get().isStreaming) {
-        client.disconnect();
-        return;
-      }
-
-      await startLiveAudioCapture((chunk) => {
-        if (sessionId === streamSessionId) client.sendAudioChunk(chunk);
-      });
+      await Promise.all([
+        client.connect(customUrl),
+        startLiveAudioCapture((chunk) => {
+          if (sessionId === streamSessionId) client.sendAudioChunk(chunk);
+        }),
+      ]);
 
       if (sessionId !== streamSessionId) {
         // A newer session owns the microphone now; only drop the old socket.
@@ -389,10 +412,12 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
 
       activeStreamClient = client;
     } catch (e: unknown) {
+      if (deltaTimer) { clearTimeout(deltaTimer); deltaTimer = null; }
+      deltaBuffer = '';
+      stopLiveAudioCapture();
       client.disconnect();
       if (sessionId !== streamSessionId) return;
       streamSessionId += 1;
-      stopLiveAudioCapture();
       set({
         error: extractErrorMessage(e, 'Failed to start live microphone streaming.'),
         isStreaming: false,
