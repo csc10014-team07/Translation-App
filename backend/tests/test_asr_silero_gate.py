@@ -19,6 +19,7 @@ from app.models.vad_adapter import VADAdapter
 
 _SAMPLE_RATE = 16000
 _FIXTURE = Path(__file__).parent / "fixtures" / "speech_vi.flac"
+_BREATH_FIXTURE = Path(__file__).parent / "fixtures" / "breath_vi.flac"
 
 
 @pytest.fixture(scope="module")
@@ -31,6 +32,15 @@ def speech() -> np.ndarray:
     import soundfile as sf
 
     audio, sr = sf.read(_FIXTURE, dtype="float32")
+    assert sr == _SAMPLE_RATE
+    return audio
+
+
+@pytest.fixture(scope="module")
+def breath() -> np.ndarray:
+    import soundfile as sf
+
+    audio, sr = sf.read(_BREATH_FIXTURE, dtype="float32")
     assert sr == _SAMPLE_RATE
     return audio
 
@@ -69,6 +79,39 @@ def test_loud_non_speech_passes_energy_but_silero_rejects(
     assert has_speech(noise, engine="energy")
     # The fix: Silero still classifies them as non-speech.
     assert not has_speech(noise, engine="silero", detector=vad)
+
+
+def test_real_breath_fixture_passes_energy_but_silero_rejects(
+    breath: np.ndarray, vad: VADAdapter
+) -> None:
+    # Recorded blowing into the microphone: loud enough for the old energy gate.
+    assert has_speech(breath, engine="energy")
+    assert not has_speech(breath, engine="silero", detector=vad)
+
+
+def test_real_breath_is_rejected_before_model(
+    breath: np.ndarray, vad: VADAdapter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    adapter = ASRAdapter(device="cpu")
+    adapter.set_vad(vad)
+    loaded: list[str] = []
+    pipeline_calls: list[np.ndarray] = []
+
+    def _fake_load() -> None:
+        loaded.append("load")
+
+    def _fake_pipe(audio, **kwargs):
+        pipeline_calls.append(audio)
+        return {"text": "Xe buýt kẹt kẹt kẹt kẹt"}
+
+    monkeypatch.setattr(adapter, "load", _fake_load)
+    monkeypatch.setattr(adapter, "_pipe", _fake_pipe)
+
+    result = adapter.transcribe_array(breath, len(breath) / _SAMPLE_RATE)
+
+    assert result["text"] == ""
+    assert loaded == [], "Whisper must not be loaded for recorded breath"
+    assert pipeline_calls == [], "Whisper must not run for recorded breath"
 
 
 def test_transcribe_array_never_loads_model_for_breath(
