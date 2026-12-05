@@ -17,6 +17,37 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+def _resolve_model_root_dir(
+    configured_value: str,
+    *,
+    cwd: Path | None = None,
+    project_root: Path | None = None,
+) -> Path:
+    """Resolve a possibly-relative RapidOCR model directory.
+
+    Relative defaults are anchored to the repository root so running uvicorn
+    from ``backend/`` still finds weights downloaded by ``download_models.py``.
+    An existing path relative to the current working directory is kept for
+    custom deployments.
+    """
+    configured = Path(configured_value).expanduser()
+    if configured.is_absolute():
+        return configured
+
+    working_dir = cwd or Path.cwd()
+    root = project_root or _PROJECT_ROOT
+    cwd_candidate = (working_dir / configured).resolve()
+    if cwd_candidate.exists():
+        return cwd_candidate
+
+    project_candidate = (root / configured).resolve()
+    if project_candidate.exists() or (root / "backend" / "app").is_dir():
+        return project_candidate
+    return cwd_candidate
+
 
 def _clamp_box(
     points: list[list[float]], image_width: int, image_height: int
@@ -145,7 +176,7 @@ class OCRAdapter:
 
     def _create_engine(self) -> Any:
         """Create a RapidOCR engine, preferring the v3 multilingual models."""
-        model_root = Path(settings.RAPIDOCR_MODEL_DIR)
+        model_root = _resolve_model_root_dir(settings.RAPIDOCR_MODEL_DIR)
         try:
             model_root.mkdir(parents=True, exist_ok=True)
             from rapidocr import EngineType, ModelType, OCRVersion, RapidOCR

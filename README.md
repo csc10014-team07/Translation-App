@@ -101,8 +101,9 @@ bash setup-wizard.sh
    ```
    - PhoASR: `Qualcomm-AI-Research/PhoASR-whisper-small` -> `./models/phoasr`
    - TranslateGemma: `translategemma-4b-it.Q5_K_M.gguf` -> `./models/gemma/`
+   - RapidOCR: PP-OCRv6 small ONNX det/rec + PP-OCRv4 cls -> `./models/rapidocr`
    - Pocket TTS: optional, use `--tts-languages english` (or `all`)
-   - Set `GEMMA_GGUF_PATH` and `PHOASR_LOCAL_DIR` in `.env` if using non-default paths.
+   - Set `GEMMA_GGUF_PATH`, `PHOASR_LOCAL_DIR` and `RAPIDOCR_MODEL_DIR` in `.env` if using non-default paths.
 
 4. **Configure environment variables** (see `.env.example`):
    ```bash

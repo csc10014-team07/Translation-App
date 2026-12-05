@@ -4,12 +4,39 @@ from __future__ import annotations
 import io
 
 from app.models.ocr_adapter import (
+    _resolve_model_root_dir,
     build_text_boxes,
     build_text_regions,
     detect_language,
     get_ocr_adapter,
 )
 from PIL import Image, ImageDraw
+
+
+def test_resolve_model_root_dir_keeps_absolute_path(tmp_path):
+    absolute = tmp_path / "ocr-models"
+    assert _resolve_model_root_dir(
+        str(absolute), cwd=tmp_path, project_root=tmp_path
+    ) == absolute
+
+
+def test_resolve_model_root_dir_keeps_existing_cwd_path(tmp_path):
+    cwd = tmp_path / "workspace"
+    (cwd / "models" / "rapidocr").mkdir(parents=True)
+    resolved = _resolve_model_root_dir(
+        "./models/rapidocr", cwd=cwd, project_root=tmp_path / "project"
+    )
+    assert resolved == (cwd / "models" / "rapidocr").resolve()
+
+
+def test_resolve_model_root_dir_falls_back_to_project_root(tmp_path):
+    project = tmp_path / "project"
+    (project / "backend" / "app").mkdir(parents=True)
+    cwd = project / "backend"
+    resolved = _resolve_model_root_dir(
+        "./models/rapidocr", cwd=cwd, project_root=project
+    )
+    assert resolved == (project / "models" / "rapidocr").resolve()
 
 
 def test_detect_language_vietnamese():

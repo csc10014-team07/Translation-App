@@ -248,6 +248,11 @@ ask GEMMA_GGUF_PATH "Path to TranslateGemma GGUF file [default: $default_gemma]:
 GEMMA_GGUF_PATH="${GEMMA_GGUF_PATH:-$default_gemma}"
 write_env GEMMA_GGUF_PATH "$GEMMA_GGUF_PATH"
 write_env MODELS_DIR "./models"
+write_env RAPIDOCR_MODEL_DIR "./models/rapidocr"
+
+step "Download all model weights from the repository root:"
+say "  python backend/scripts/download_models.py --models-dir ./models"
+note "This includes PhoASR, TranslateGemma GGUF, Pocket TTS and RapidOCR PP-OCRv6 small."
 
 ask GEMMA_N_CTX "Context window tokens [default: 4096]:"
 GEMMA_N_CTX="${GEMMA_N_CTX:-4096}"
