@@ -6,6 +6,7 @@ import {
   synthesizeSpeech as apiSynthesizeSpeech,
   saveBase64Audio,
 } from '../services/api';
+import type { OCRBox, OCRLine } from '../services/api';
 import { StreamClient } from '../services/stream';
 import {
   startLiveAudioCapture,
@@ -74,7 +75,13 @@ export interface TranslationState {
   setTargetLanguage: (lang: string) => void;
   transcribeAudio: (audioUri: string) => Promise<void>;
   processImage: (imageUri: string) => Promise<void>;
-  runOcrOnly: (imageUri: string) => Promise<string>;
+  runOcrOnly: (imageUri: string) => Promise<{
+    text: string;
+    boxes: OCRBox[];
+    lines: OCRLine[];
+    imageWidth: number;
+    imageHeight: number;
+  }>;
   translate: () => Promise<void>;
   setReferenceAudio: (uri: string | null) => void;
   synthesize: () => Promise<void>;
@@ -202,11 +209,24 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  runOcrOnly: async (imageUri: string): Promise<string> => {
-    // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
+  runOcrOnly: async (imageUri: string): Promise<{
+    text: string;
+    boxes: OCRBox[];
+    lines: OCRLine[];
+    imageWidth: number;
+    imageHeight: number;
+  }> => {
+    // Extract text and box coordinates only. Do not write to the store; the
+    // camera shows detected regions first and sends text to translate on confirm.
     const { targetLanguage } = get();
     const result = await apiOcrImage(imageUri, targetLanguage || undefined);
-    return (result.extracted_text ?? '').trim();
+    return {
+      text: (result.extracted_text ?? '').trim(),
+      boxes: Array.isArray(result.boxes) ? result.boxes : [],
+      lines: Array.isArray(result.lines) ? result.lines : [],
+      imageWidth: result.image_width ?? 0,
+      imageHeight: result.image_height ?? 0,
+    };
   },
 
   translate: async () => {

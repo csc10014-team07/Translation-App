@@ -32,13 +32,35 @@ export interface ASRResponse {
   language_detected: string;
 }
 
+export interface OCRBox {
+  points: number[][];
+  rect: number[][];
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface OCRLine {
+  text: string;
+  translated_text: string;
+  points: number[][];
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface OCRResponse {
   vietnamese_text: string;
   extracted_text?: string;
   detected_language?: string;
   target_language?: string;
   translated_text?: string;
-  boxes?: unknown[];
+  boxes?: OCRBox[];
+  lines?: OCRLine[];
+  image_width?: number;
+  image_height?: number;
   elapsed_ms?: number;
 }
 

@@ -3,12 +3,90 @@ import sys
 import types
 from unittest.mock import MagicMock
 
+import app.models.translation_adapter as translation_module
 from app.core.config import settings
 from app.models.translation_adapter import (
     CONTEXT_PRESETS,
     TranslationAdapter,
     TranslationValidationError,
 )
+
+
+def test_parse_translated_lines_handles_batching_formats():
+    parser = TranslationAdapter._parse_translated_lines
+
+    assert parser("[1] Hello\n[2] World", 2) == ["Hello", "World"]
+    assert parser("1. Hello\n2. World", 2) == ["Hello", "World"]
+    assert parser("Hello\nWorld", 2) == ["Hello", "World"]
+    assert parser("35.000 VND", 1) == ["35.000 VND"]
+    assert parser("Hello", 2) is None
+    assert parser("", 1) is None
+
+
+def test_translate_lines_parses_successful_batch(monkeypatch):
+    adapter = TranslationAdapter()
+
+    def fake_translate(text: str, **kwargs) -> str:
+        assert "[1]" in text
+        return "[1] Hello\n[2] World"
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["xin chào", "thế giới"], "en", "vi") == ["Hello", "World"]
+
+
+def test_translate_lines_falls_back_when_batch_cannot_be_split(monkeypatch):
+    adapter = TranslationAdapter()
+    calls: list[str] = []
+
+    def fake_translate(text: str, **kwargs) -> str:
+        calls.append(text)
+        if "\n" in text:
+            return "merged translation"
+        return f"T:{text}"
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["a", "b"], "en", "vi") == ["T:a", "T:b"]
+    assert any("\n" in call for call in calls)
+
+
+def test_translate_lines_cache_is_bounded_and_clearable(monkeypatch):
+    monkeypatch.setattr(translation_module, "LINE_TRANSLATION_CACHE_SIZE", 2)
+    adapter = TranslationAdapter()
+    calls: list[str] = []
+
+    def fake_translate(text: str, **kwargs) -> str:
+        calls.append(text)
+        return "\n".join(line.split("] ", 1)[-1] for line in text.splitlines())
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["a", "b", "c"], "en", "vi") == ["a", "b", "c"]
+    assert len(adapter._line_cache) == 2
+    assert len(calls) == 1
+
+    adapter.translate_lines(["a"], "en", "vi")
+    assert len(calls) == 2
+
+    adapter.clear_line_cache()
+    assert len(adapter._line_cache) == 0
+
+
+def test_translate_lines_cache_key_includes_context(monkeypatch):
+    adapter = TranslationAdapter()
+    calls: list[str] = []
+
+    def fake_translate(text: str, **kwargs) -> str:
+        calls.append(str(kwargs.get("context")))
+        return text.split("] ", 1)[-1]
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["hello"], "en", "vi", context="bank") == ["hello"]
+    assert adapter.translate_lines(["hello"], "en", "vi", context="airport") == ["hello"]
+    assert adapter.translate_lines(["hello"], "en", "vi", context="airport") == ["hello"]
+    assert calls == ["bank", "airport"]
 
 
 def test_context_presets_coverage():

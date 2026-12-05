@@ -41,6 +41,10 @@ def test_ocr_two_stage_vietnamese_menu():
     assert "boxes" in body
     assert isinstance(body["boxes"], list)
     assert len(body["boxes"]) > 0
+    assert "lines" in body
+    assert len(body["lines"]) == len(body["boxes"])
+    assert all(line["text"] for line in body["lines"])
+    assert all(line["translated_text"] for line in body["lines"])
     assert "elapsed_ms" in body
     assert body["elapsed_ms"] >= 0
     # Backward compatibility with mobile app
@@ -92,6 +96,7 @@ def test_ocr_blank_image():
     assert body["extracted_text"] == ""
     assert body["translated_text"] == ""
     assert body["boxes"] == []
+    assert body["lines"] == []
 
 
 def test_ocr_unsupported_format():

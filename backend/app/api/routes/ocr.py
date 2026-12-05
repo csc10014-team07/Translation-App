@@ -13,7 +13,8 @@ from PIL import Image
 from app.api.deps import dep_model_manager
 from app.core.vram_monitor import vram_tracker
 from app.models.manager import ModelManager
-from app.schemas.ocr import OCRResponse
+from app.models.ocr_adapter import build_text_boxes
+from app.schemas.ocr import OCRLine, OCRResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ocr", tags=["OCR"])
@@ -77,6 +78,8 @@ async def ocr_image(
     try:
         with Image.open(io.BytesIO(image_bytes)) as pil_img:
             pil_img.verify()
+        with Image.open(io.BytesIO(image_bytes)) as pil_img:
+            image_width, image_height = pil_img.size
     except Exception as exc:
         logger.warning("Invalid or corrupted image uploaded: %s", exc)
         raise HTTPException(
@@ -88,9 +91,19 @@ async def ocr_image(
     ocr_started = time.monotonic()
     try:
         ocr = await manager.get_ocr()
-        extracted_text, detected_lang, boxes = await asyncio.get_event_loop().run_in_executor(
-            None, ocr.extract_text, image_bytes
-        )
+        extract_regions = getattr(ocr, "extract_text_regions", None)
+        if extract_regions is not None:
+            extracted_text, detected_lang, regions = await asyncio.get_event_loop().run_in_executor(
+                None, extract_regions, image_bytes
+            )
+            text_boxes = [{k: v for k, v in region.items() if k != "text"} for region in regions]
+        else:
+            # Compatibility with OCR fakes/adapters that only expose extract_text.
+            extracted_text, detected_lang, boxes = await asyncio.get_event_loop().run_in_executor(
+                None, ocr.extract_text, image_bytes
+            )
+            text_boxes = build_text_boxes(boxes, image_width, image_height)
+            regions = [{**box, "text": ""} for box in text_boxes]
     except RuntimeError as exc:
         logger.warning("OCR engine unavailable: %s", exc)
         raise HTTPException(
@@ -116,26 +129,61 @@ async def ocr_image(
     resolved_source = (source_language or "").strip() or detected_lang
 
     translated_text = ""
+    line_texts = [region.get("text", "").strip() for region in regions]
+    translated_lines: list[str] = [""] * len(line_texts)
     if extracted_text.strip():
         try:
             translation = await manager.get_translation()
-            raw_res = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: translation.translate(
-                    text=extracted_text,
-                    source_language=resolved_source,
-                    target_language=resolved_target,
-                    context_preset=context_preset,
-                    custom_context=custom_context,
-                ),
-            )
-            translated_text = raw_res[0] if isinstance(raw_res, tuple) else raw_res
+            translate_lines_fn = getattr(translation, "translate_lines", None)
+            if translate_lines_fn is not None and any(line_texts):
+                translated_lines = await asyncio.get_event_loop().run_in_executor(
+                    None,
+                    lambda: translate_lines_fn(
+                        lines=line_texts,
+                        source_language=resolved_source,
+                        target_language=resolved_target,
+                        context_preset=context_preset,
+                        custom_context=custom_context,
+                    ),
+                )
+                translated_text = " ".join(
+                    line for line in translated_lines if line
+                ).strip()
+            else:
+                raw_res = await asyncio.get_event_loop().run_in_executor(
+                    None,
+                    lambda: translation.translate(
+                        text=extracted_text,
+                        source_language=resolved_source,
+                        target_language=resolved_target,
+                        context_preset=context_preset,
+                        custom_context=custom_context,
+                    ),
+                )
+                translated_text = raw_res[0] if isinstance(raw_res, tuple) else raw_res
+                if len(line_texts) == 1 and not translated_lines[0]:
+                    translated_lines = [translated_text]
         except Exception as exc:  # noqa: BLE001
             logger.warning("Stage 2 translation failed: %s", exc)
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=f"Translation service unavailable: {exc}",
             ) from exc
+
+    lines = [
+        OCRLine(
+            text=region.get("text", ""),
+            translated_text=(
+                translated_lines[index] if index < len(translated_lines) else ""
+            ),
+            points=region.get("points", []),
+            left=float(region.get("left", 0.0)),
+            top=float(region.get("top", 0.0)),
+            right=float(region.get("right", 0.0)),
+            bottom=float(region.get("bottom", 0.0)),
+        )
+        for index, region in enumerate(regions)
+    ]
 
     # Determine backward-compatible vietnamese_text for mobile client
     if detected_lang.lower() == "vi":
@@ -153,7 +201,10 @@ async def ocr_image(
         detected_language=detected_lang or "en",
         target_language=resolved_target,
         translated_text=translated_text,
-        boxes=boxes,
+        boxes=text_boxes,
+        lines=lines,
+        image_width=image_width,
+        image_height=image_height,
         elapsed_ms=round(elapsed_ms, 2),
         vietnamese_text=vietnamese_text,
     )

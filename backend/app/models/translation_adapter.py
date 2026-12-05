@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
+from collections import OrderedDict
 from collections.abc import Generator
 from pathlib import Path
 
@@ -50,6 +52,13 @@ LANGUAGE_CODES = {
 }
 
 MAX_NEW_TOKENS = 512
+LINE_TRANSLATION_BATCH_SIZE = 8
+LINE_TRANSLATION_CACHE_SIZE = 512
+_LINE_TRANSLATION_CONTEXT = (
+    "Translate each input line independently. Preserve exactly one output line per "
+    "input line, in the same order. Do not merge or split lines. Do not add numbering, "
+    "labels, notes or explanations."
+)
 STREAM_GUARD_CHARS = 64
 VALIDATION_RETRY_LIMIT = 1
 DEFAULT_CONTEXT = "General natural translation, maintaining accurate tone and terminology."
@@ -165,6 +174,8 @@ class TranslationAdapter:
         self._gpu_offload_supported: bool | None = None
         self._fallback_reason = ""
         self._llama_system_info = ""
+        self._line_cache: OrderedDict[tuple[str, str, str, str, str, str], str] = OrderedDict()
+        self._line_cache_lock = threading.Lock()
 
     @staticmethod
     def _supports_gpu_offload(llama_cpp_module) -> bool:
@@ -493,6 +504,165 @@ class TranslationAdapter:
             if not settings.ALLOW_ONLINE_FALLBACK:
                 logger.warning("Online fallback is disabled (ALLOW_ONLINE_FALLBACK=false)")
             raise RuntimeError(f"Translation failed: {e}") from e
+
+    @staticmethod
+    def _strip_line_numbering(lines: list[str]) -> list[str]:
+        """Remove the ``[n]`` or ``n.`` prefixes used to batch line translation."""
+        bracket = [re.sub(r"^\s*\[\d+\]\s*", "", line) for line in lines]
+        numbered = [re.match(r"^\s*(\d+)[.)]\s*", line) for line in bracket]
+        if numbered and all(
+            match is not None and int(match.group(1)) == index + 1
+            for index, match in enumerate(numbered)
+        ):
+            bracket = [re.sub(r"^\s*\d+[.)]\s*", "", line, count=1) for line in bracket]
+        return [line.strip() for line in bracket if line.strip()]
+
+    @classmethod
+    def _parse_translated_lines(cls, raw: str, expected: int) -> list[str] | None:
+        """Split a batched translation into exactly ``expected`` lines."""
+        if not raw or not raw.strip():
+            return None
+        cleaned = cls._strip_line_numbering([line.strip() for line in raw.splitlines() if line.strip()])
+        if len(cleaned) != expected:
+            return None
+        return cleaned
+
+    def _translate_line_batch(
+        self,
+        texts: list[str],
+        target_language: str,
+        source_language: str,
+        context: str,
+        context_preset: str,
+        custom_context: str,
+    ) -> list[str] | None:
+        numbered_source = "\n".join(f"[{index + 1}] {text}" for index, text in enumerate(texts))
+        combined_context = " | ".join(
+            part for part in (custom_context.strip(), _LINE_TRANSLATION_CONTEXT) if part
+        )
+        raw = self.translate(
+            text=numbered_source,
+            target_language=target_language,
+            source_language=source_language,
+            context=context,
+            context_preset=context_preset,
+            custom_context=combined_context,
+        )
+        return self._parse_translated_lines(raw, len(texts))
+
+    def _cache_get(self, key: tuple[str, ...]) -> str | None:
+        with self._line_cache_lock:
+            value = self._line_cache.get(key)
+            if value is not None:
+                self._line_cache.move_to_end(key)
+            return value
+
+    def _cache_set(self, key: tuple[str, ...], value: str) -> None:
+        with self._line_cache_lock:
+            self._line_cache[key] = value
+            self._line_cache.move_to_end(key)
+            while len(self._line_cache) > LINE_TRANSLATION_CACHE_SIZE:
+                self._line_cache.popitem(last=False)
+
+    def clear_line_cache(self) -> None:
+        """Drop cached line translations (safe: only affects repeat speed)."""
+        with self._line_cache_lock:
+            self._line_cache.clear()
+
+    def translate_lines(
+        self,
+        lines: list[str],
+        target_language: str,
+        source_language: str = "vi",
+        context: str = "",
+        context_preset: str = "",
+        custom_context: str = "",
+    ) -> list[str]:
+        """Translate independent text regions, one output line per input line.
+
+        Lines are batched into small groups to keep the LLM call count low. If a
+        batch cannot be split back into the expected number of lines, the batch
+        falls back to translating each line on its own.
+        """
+        normalized = [" ".join(str(line).split()) for line in lines]
+        results = [""] * len(normalized)
+        pending: list[int] = []
+
+        for index, text in enumerate(normalized):
+            if not text:
+                continue
+            key = self._line_cache_key(
+                text,
+                target_language,
+                source_language,
+                context,
+                context_preset,
+                custom_context,
+            )
+            cached = self._cache_get(key)
+            if cached is None:
+                pending.append(index)
+            else:
+                results[index] = cached
+
+        for start in range(0, len(pending), LINE_TRANSLATION_BATCH_SIZE):
+            indices = pending[start : start + LINE_TRANSLATION_BATCH_SIZE]
+            texts = [normalized[index] for index in indices]
+            translated = self._translate_line_batch(
+                texts=texts,
+                target_language=target_language,
+                source_language=source_language,
+                context=context,
+                context_preset=context_preset,
+                custom_context=custom_context,
+            )
+            if translated is None:
+                translated = [
+                    self.translate(
+                        text=text,
+                        target_language=target_language,
+                        source_language=source_language,
+                        context=context,
+                        context_preset=context_preset,
+                        custom_context=custom_context,
+                    )
+                    for text in texts
+                ]
+
+            for index, source_text, output in zip(indices, texts, translated, strict=True):
+                value = output.strip()
+                results[index] = value
+                self._cache_set(
+                    self._line_cache_key(
+                        source_text,
+                        target_language,
+                        source_language,
+                        context,
+                        context_preset,
+                        custom_context,
+                    ),
+                    value,
+                )
+
+        return results
+
+    @staticmethod
+    def _line_cache_key(
+        text: str,
+        target_language: str,
+        source_language: str,
+        context: str,
+        context_preset: str,
+        custom_context: str,
+    ) -> tuple[str, str, str, str, str, str]:
+        return (
+            source_language.strip().lower(),
+            target_language.strip().lower(),
+            context.strip(),
+            context_preset.strip().lower(),
+            custom_context.strip(),
+            text,
+        )
 
     def translate_with_engine(
         self,
