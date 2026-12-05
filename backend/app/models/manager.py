@@ -76,6 +76,8 @@ class ModelManager:
         if self._asr is not None:
             self._asr.unload()
             self._asr = None
+        if self._translation is not None:
+            self._translation.clear_line_cache()
         self._translation = None
         self._ocr = None
         self._tts = None

@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from collections import OrderedDict
 from collections.abc import Generator
 from pathlib import Path
 
@@ -52,6 +53,7 @@ LANGUAGE_CODES = {
 
 MAX_NEW_TOKENS = 512
 LINE_TRANSLATION_BATCH_SIZE = 8
+LINE_TRANSLATION_CACHE_SIZE = 512
 _LINE_TRANSLATION_CONTEXT = (
     "Translate each input line independently. Preserve exactly one output line per "
     "input line, in the same order. Do not merge or split lines. Do not add numbering, "
@@ -172,7 +174,8 @@ class TranslationAdapter:
         self._gpu_offload_supported: bool | None = None
         self._fallback_reason = ""
         self._llama_system_info = ""
-        self._line_cache: dict[tuple[str, str, str, str, str], str] = {}
+        self._line_cache: OrderedDict[tuple[str, str, str, str, str, str], str] = OrderedDict()
+        self._line_cache_lock = threading.Lock()
 
     @staticmethod
     def _supports_gpu_offload(llama_cpp_module) -> bool:
@@ -547,6 +550,25 @@ class TranslationAdapter:
         )
         return self._parse_translated_lines(raw, len(texts))
 
+    def _cache_get(self, key: tuple[str, ...]) -> str | None:
+        with self._line_cache_lock:
+            value = self._line_cache.get(key)
+            if value is not None:
+                self._line_cache.move_to_end(key)
+            return value
+
+    def _cache_set(self, key: tuple[str, ...], value: str) -> None:
+        with self._line_cache_lock:
+            self._line_cache[key] = value
+            self._line_cache.move_to_end(key)
+            while len(self._line_cache) > LINE_TRANSLATION_CACHE_SIZE:
+                self._line_cache.popitem(last=False)
+
+    def clear_line_cache(self) -> None:
+        """Drop cached line translations (safe: only affects repeat speed)."""
+        with self._line_cache_lock:
+            self._line_cache.clear()
+
     def translate_lines(
         self,
         lines: list[str],
@@ -570,9 +592,14 @@ class TranslationAdapter:
             if not text:
                 continue
             key = self._line_cache_key(
-                text, target_language, source_language, context_preset, custom_context
+                text,
+                target_language,
+                source_language,
+                context,
+                context_preset,
+                custom_context,
             )
-            cached = self._line_cache.get(key)
+            cached = self._cache_get(key)
             if cached is None:
                 pending.append(index)
             else:
@@ -605,15 +632,17 @@ class TranslationAdapter:
             for index, source_text, output in zip(indices, texts, translated, strict=True):
                 value = output.strip()
                 results[index] = value
-                self._line_cache[
+                self._cache_set(
                     self._line_cache_key(
                         source_text,
                         target_language,
                         source_language,
+                        context,
                         context_preset,
                         custom_context,
-                    )
-                ] = value
+                    ),
+                    value,
+                )
 
         return results
 
@@ -622,12 +651,14 @@ class TranslationAdapter:
         text: str,
         target_language: str,
         source_language: str,
+        context: str,
         context_preset: str,
         custom_context: str,
-    ) -> tuple[str, str, str, str, str]:
+    ) -> tuple[str, str, str, str, str, str]:
         return (
             source_language.strip().lower(),
             target_language.strip().lower(),
+            context.strip(),
             context_preset.strip().lower(),
             custom_context.strip(),
             text,
