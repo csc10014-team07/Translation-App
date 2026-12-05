@@ -9,6 +9,7 @@ from app.models.asr_adapter import ASRAdapter
 from app.models.ocr_adapter import OCRAdapter, get_ocr_adapter
 from app.models.translation_adapter import TranslationAdapter
 from app.models.tts_adapter import TTSAdapter
+from app.models.vad_adapter import VADAdapter, get_vad_adapter
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ class ModelManager:
         self._translation: TranslationAdapter | None = None
         self._ocr: OCRAdapter | None = None
         self._tts: TTSAdapter | None = None
+        self._vad: VADAdapter | None = None
         self._is_started: bool = False
         self._startup_errors: dict[str, str] = {}
 
@@ -41,7 +43,20 @@ class ModelManager:
                 logger.error("Failed to load PhoASR model: %s", e)
                 self._startup_errors["asr"] = str(e)
                 self._asr = None
-            
+
+            # Load the Silero speech/non-speech gate used by the ASR adapter.
+            try:
+                self._vad = get_vad_adapter()
+                loop = asyncio.get_event_loop()
+                await loop.run_in_executor(None, self._vad.load)
+                if self._asr is not None:
+                    self._asr.set_vad(self._vad)
+                logger.info("Silero VAD loaded successfully.")
+            except Exception as e:
+                logger.error("Failed to load Silero VAD: %s", e)
+                self._startup_errors["vad"] = str(e)
+                self._vad = None
+
             # Load Translation model
             try:
                 self._translation = TranslationAdapter()
@@ -76,6 +91,9 @@ class ModelManager:
         if self._asr is not None:
             self._asr.unload()
             self._asr = None
+        if self._vad is not None:
+            self._vad.unload()
+            self._vad = None
         self._translation = None
         self._ocr = None
         self._tts = None
@@ -124,6 +142,12 @@ class ModelManager:
             self._tts = TTSAdapter()
         return self._tts
 
+    def get_vad(self) -> VADAdapter:
+        """Return the Silero speech/non-speech detector."""
+        if self._vad is None:
+            self._vad = get_vad_adapter()
+        return self._vad
+
     def get_status(self) -> dict:
         """Report which models are currently loaded (used by GET /api/metrics)."""
         return {
@@ -131,6 +155,7 @@ class ModelManager:
             "started": self._is_started,
             "models_loaded": {
                 "asr": self._asr is not None and self._asr._pipe is not None,
+                "vad": self._vad is not None and self._vad.backend != "none",
                 "translation": self._translation is not None
                 and self._translation._llm is not None,
                 "ocr": self._ocr is not None and self._ocr._engine is not None,

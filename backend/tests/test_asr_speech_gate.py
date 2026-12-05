@@ -1,4 +1,8 @@
-"""Unit tests for the ASR speech gate that blocks Whisper hallucinations."""
+"""Unit tests for the ASR energy gate that blocks Whisper hallucinations.
+
+These exercise the cheap energy engine in isolation. The Silero
+speech/non-speech layer is covered in ``test_asr_silero_gate.py``.
+"""
 from __future__ import annotations
 
 import numpy as np
@@ -27,27 +31,27 @@ def _speechlike(duration_s: float, amplitude: float) -> np.ndarray:
 
 
 def test_digital_silence_is_rejected() -> None:
-    assert not has_speech(np.zeros(_SAMPLE_RATE, dtype=np.float32))
+    assert not has_speech(np.zeros(_SAMPLE_RATE, dtype=np.float32), engine="energy")
 
 
 def test_quiet_uniform_noise_is_rejected() -> None:
     rng = np.random.default_rng(0)
     noise = rng.normal(0.0, 1e-4, _SAMPLE_RATE).astype(np.float32)
-    assert not has_speech(noise)
+    assert not has_speech(noise, engine="energy")
 
 
 def test_steady_loud_noise_is_rejected() -> None:
     rng = np.random.default_rng(1)
     noise = rng.normal(0.0, 0.1, _SAMPLE_RATE).astype(np.float32)
-    assert not has_speech(noise)
+    assert not has_speech(noise, engine="energy")
 
 
 def test_speechlike_bursts_are_accepted() -> None:
-    assert has_speech(_speechlike(1.0, 0.1))
+    assert has_speech(_speechlike(1.0, 0.1), engine="energy")
 
 
 def test_short_tone_is_accepted() -> None:
-    assert has_speech(_tone(0.3, 0.1))
+    assert has_speech(_tone(0.3, 0.1), engine="energy")
 
 
 def test_transcribe_array_skips_pipeline_for_silence(monkeypatch) -> None:
