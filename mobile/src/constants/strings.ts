@@ -175,6 +175,11 @@ export const strings = {
     recognizingHint: '(xong → dịch)',
     failTitle: 'Không nhận dạng được chữ nào',
     failHint: 'Thử ở nơi đủ sáng, giữ máy thẳng và gần chữ hơn.',
+    errorTooLarge: 'Ảnh lớn hơn 20 MB. Chọn ảnh nhỏ hơn hoặc chụp lại.',
+    errorUnsupportedFormat:
+      'Định dạng ảnh chưa hỗ trợ. Chọn ảnh JPG/PNG hoặc chụp lại.',
+    errorInvalidImage: 'Ảnh không hợp lệ hoặc bị hỏng. Chụp lại hoặc chọn ảnh khác.',
+    errorServer: 'Máy chủ nhận dạng chữ đang gặp lỗi. Thử lại sau.',
     retake: 'Chụp lại',
     permissionTitle: 'Cần quyền dùng camera',
     permissionBody:

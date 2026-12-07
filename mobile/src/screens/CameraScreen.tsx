@@ -23,7 +23,11 @@ import CornerFrame from '../components/CornerFrame';
 import PrimaryButton from '../components/PrimaryButton';
 import OutlineButton from '../components/OutlineButton';
 import { strings } from '../constants/strings';
-import { useTranslationStore, isNetworkError } from '../store/translationStore';
+import {
+  useTranslationStore,
+  isNetworkError,
+  getHttpStatus,
+} from '../store/translationStore';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
 type CamState = 'ready' | 'processing' | 'error' | 'noPermission';
@@ -43,6 +47,25 @@ const FRAME_COLOR: Record<CamState, string> = {
   error: cameraColors.frameRed,
   noPermission: cameraColors.frameWhite,
 };
+
+/** Chọn thông báo phù hợp với lỗi HTTP của `POST /api/ocr`. */
+function getOcrErrorMessage(error: unknown): string {
+  if (isNetworkError(error)) return strings.error.network;
+  switch (getHttpStatus(error)) {
+    case 413:
+      return strings.camera.errorTooLarge;
+    case 415:
+      return strings.camera.errorUnsupportedFormat;
+    case 422:
+      return strings.camera.errorInvalidImage;
+    case 500:
+    case 502:
+    case 503:
+      return strings.camera.errorServer;
+    default:
+      return strings.camera.failHint;
+  }
+}
 
 export default function CameraScreen({ navigation }: CameraScreenProps) {
   const { colors } = useTheme();
@@ -166,9 +189,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
           setCamState('error');
         } catch (e) {
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
-          setErrorMessage(
-            isNetworkError(e) ? strings.error.network : strings.camera.failHint,
-          );
+          setErrorMessage(getOcrErrorMessage(e));
           setCamState('error');
         }
       })();

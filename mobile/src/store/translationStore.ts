@@ -547,6 +547,23 @@ export function isNetworkError(e: unknown): boolean {
 }
 
 /**
+ * Lấy HTTP status từ axios error. Trả `undefined` nếu lỗi không phải HTTP
+ * (mất mạng, timeout, bị huỷ…).
+ */
+export function getHttpStatus(e: unknown): number | undefined {
+  if (
+    typeof e === 'object' &&
+    e !== null &&
+    'isAxiosError' in e &&
+    (e as { isAxiosError: boolean }).isAxiosError
+  ) {
+    const status = (e as { response?: { status?: unknown } }).response?.status;
+    return typeof status === 'number' ? status : undefined;
+  }
+  return undefined;
+}
+
+/**
  * Phân loại lỗi dịch: lỗi mạng vs lỗi server vs lỗi chung.
  */
 function classifyTranslateError(e: unknown): string {
