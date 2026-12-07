@@ -175,6 +175,7 @@ export const strings = {
     recognizingHint: '(xong → dịch)',
     failTitle: 'Không nhận dạng được chữ nào',
     failHint: 'Thử ở nơi đủ sáng, giữ máy thẳng và gần chữ hơn.',
+    errorTitle: 'Không quét được ảnh',
     errorTooLarge: 'Ảnh lớn hơn 20 MB. Chọn ảnh nhỏ hơn hoặc chụp lại.',
     errorUnsupportedFormat:
       'Định dạng ảnh chưa hỗ trợ. Chọn ảnh JPG/PNG hoặc chụp lại.',

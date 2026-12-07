@@ -48,22 +48,37 @@ const FRAME_COLOR: Record<CamState, string> = {
   noPermission: cameraColors.frameWhite,
 };
 
+/** Tiêu đề + nội dung thông báo cho panel lỗi của màn camera. */
+interface OcrErrorText {
+  title: string;
+  message: string;
+}
+
 /** Chọn thông báo phù hợp với lỗi HTTP của `POST /api/ocr`. */
-function getOcrErrorMessage(error: unknown): string {
-  if (isNetworkError(error)) return strings.error.network;
+function getOcrError(error: unknown): OcrErrorText {
+  if (isNetworkError(error)) {
+    return { title: strings.camera.errorTitle, message: strings.error.network };
+  }
   switch (getHttpStatus(error)) {
     case 413:
-      return strings.camera.errorTooLarge;
+      return { title: strings.camera.errorTitle, message: strings.camera.errorTooLarge };
     case 415:
-      return strings.camera.errorUnsupportedFormat;
+      return {
+        title: strings.camera.errorTitle,
+        message: strings.camera.errorUnsupportedFormat,
+      };
     case 422:
-      return strings.camera.errorInvalidImage;
+      return {
+        title: strings.camera.errorTitle,
+        message: strings.camera.errorInvalidImage,
+      };
     case 500:
     case 502:
     case 503:
-      return strings.camera.errorServer;
+      return { title: strings.camera.errorTitle, message: strings.camera.errorServer };
     default:
-      return strings.camera.failHint;
+      // Không rõ lỗi gì → giữ gợi ý chung về ánh sáng/khoảng cách.
+      return { title: strings.camera.failTitle, message: strings.camera.failHint };
   }
 }
 
@@ -77,7 +92,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const [camState, setCamState] = useState<CamState>('ready');
   const [torchOn, setTorchOn] = useState(false);
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string>(strings.camera.failHint);
+  const [errorText, setErrorText] = useState<OcrErrorText>({
+    title: strings.camera.failTitle,
+    message: strings.camera.failHint,
+  });
   // Chiều cao thực tế của thanh/panel dưới (đo bằng onLayout) để khung ngắm
   // không chồng lên trên máy thấp hoặc khi chữ hệ thống phóng to.
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
@@ -166,7 +184,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
       abortOcr();
       setCapturedUri(null);
-      setErrorMessage(strings.camera.failHint);
+      setErrorText({ title: strings.camera.failTitle, message: strings.camera.failHint });
       setCamState('ready');
     }
   }, [inputLanguage, camState, abortOcr]);
@@ -184,7 +202,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       ocrAbortRef.current = controller;
 
       setCapturedUri(uri);
-      setErrorMessage(strings.camera.failHint);
+      setErrorText({ title: strings.camera.failTitle, message: strings.camera.failHint });
       setCamState('processing');
       turnOffTorch();
 
@@ -198,11 +216,11 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
             return;
           }
           // Chữ rỗng → lỗi "không nhận dạng được".
-          setErrorMessage(strings.camera.failHint);
+          setErrorText({ title: strings.camera.failTitle, message: strings.camera.failHint });
           setCamState('error');
         } catch (e) {
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
-          setErrorMessage(getOcrErrorMessage(e));
+          setErrorText(getOcrError(e));
           setCamState('error');
         } finally {
           if (ocrAbortRef.current === controller) ocrAbortRef.current = null;
@@ -224,7 +242,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     abortOcr();
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
     setCapturedUri(null);
-    setErrorMessage(strings.camera.failHint);
+    setErrorText({ title: strings.camera.failTitle, message: strings.camera.failHint });
     setCamState('ready');
   }, [abortOcr]);
 
@@ -243,7 +261,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       }
     } catch {
       if (mountedRef.current) {
-        setErrorMessage(strings.camera.errorCaptureFailed);
+        setErrorText({
+          title: strings.camera.errorTitle,
+          message: strings.camera.errorCaptureFailed,
+        });
         setCamState('error');
       }
     } finally {
@@ -266,7 +287,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       if (uri && mountedRef.current) handleImagePicked(uri);
     } catch {
       if (mountedRef.current) {
-        setErrorMessage(strings.camera.errorLibraryFailed);
+        setErrorText({
+          title: strings.camera.errorTitle,
+          message: strings.camera.errorLibraryFailed,
+        });
         setCamState('error');
       }
     }
@@ -460,12 +484,12 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                 />
                 <View style={styles.errorTextCol}>
                   <ThemedText style={[styles.errorTitle, { color: cameraColors.text }]}>
-                    {strings.camera.failTitle}
+                    {errorText.title}
                   </ThemedText>
                   <ThemedText
                     style={[styles.errorBody, { color: cameraColors.descText, marginTop: vs(4) }]}
                   >
-                    {errorMessage}
+                    {errorText.message}
                   </ThemedText>
                 </View>
               </View>
