@@ -146,6 +146,7 @@ export async function ocrImage(
   targetLanguage?: string,
   contextPreset?: string,
   customContext?: string,
+  translate: boolean = true,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const fileName = imageUri.split('/').pop() ?? 'image.jpg';
@@ -156,6 +157,7 @@ export async function ocrImage(
   if (targetLanguage) form.append('target_language', targetLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);
+  if (!translate) form.append('translate', 'false');
 
   const response = await apiClient.post<OCRResponse>('/api/ocr', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
@@ -238,6 +240,7 @@ export async function checkHealth(): Promise<HealthResponse> {
 }
 
 let lastTtsAudioUri: string | null = null;
+let lastTtsCleanupAt = 0;
 
 /**
  * Decode a base64 audio string returned by TTS and save it to a temp file.
@@ -246,6 +249,7 @@ let lastTtsAudioUri: string | null = null;
  */
 const TTS_CACHE_PREFIX = 'tts_output_';
 const TTS_CACHE_TTL_MS = 5 * 60 * 1000;
+const TTS_CLEANUP_INTERVAL_MS = 60 * 1000;
 
 async function cleanupStaleTtsFiles(
   cacheDir: string,
@@ -304,14 +308,19 @@ export async function saveBase64Audio(
 
   // Cleanup: only remove stale files. Young files are kept because a player
   // (expo-av) may still be streaming the previous chunk.
-  try {
-    const cacheDir = FileSystem.cacheDirectory;
-    if (cacheDir) {
-      await cleanupStaleTtsFiles(cacheDir, uri, ext);
+  const now = Date.now();
+  if (now - lastTtsCleanupAt >= TTS_CLEANUP_INTERVAL_MS) {
+    lastTtsCleanupAt = now;
+    try {
+      const cacheDir = FileSystem.cacheDirectory;
+      if (cacheDir) {
+        await cleanupStaleTtsFiles(cacheDir, uri, ext);
+      }
+    } catch (error) {
+      // Ignore cleanup errors
     }
-  } catch (error) {
-    // Ignore cleanup errors
   }
 
+  lastTtsAudioUri = uri;
   return uri;
 }

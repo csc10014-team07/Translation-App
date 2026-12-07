@@ -138,12 +138,14 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
 
   // ── TTS (đọc to) ──
   const translatedText = useTranslationStore((st) => st.translatedText);
+  const translatedLanguage = useTranslationStore((st) => st.translatedLanguage);
   const translateError = useTranslationStore((st) => st.translateError);
-  const voiceCloningSupported = supportsVoiceCloning(targetLanguage);
+  const effectiveTtsLanguage = translatedLanguage || targetLanguage;
+  const voiceCloningSupported = supportsVoiceCloning(effectiveTtsLanguage);
   const activeReferenceUri = voiceCloningSupported ? referenceAudioUri : null;
   const { status: speechStatus, ttsError, ttsNote, play: playSpeech } = useSpeech(
     translatedText,
-    targetLanguage,
+    effectiveTtsLanguage,
     phase === 'result',
     activeReferenceUri,
   );
@@ -166,7 +168,7 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
   const showTranslateBar = phase === 'idle' || phase === 'translating';
 
   // Ngôn ngữ đích có giọng đọc (TTS) hay không — quyết định hiện nút "Đọc to".
-  const ttsSupported = supportsTts(targetLanguage);
+  const ttsSupported = supportsTts(effectiveTtsLanguage);
 
   // ── Mở / đóng thẻ ngữ cảnh với animation ──
   const handleToggleContext = useCallback(() => {

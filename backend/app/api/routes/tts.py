@@ -1,6 +1,7 @@
 """TTS route — POST /api/tts."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 import logging
@@ -136,13 +137,15 @@ async def synthesise_speech(
                     )
                 ref_chunks.append(chunk)
 
-            with tempfile.NamedTemporaryFile(suffix=ref_suffix, delete=False) as tmp:
-                upload_path = tmp.name
-                tmp.write(b"".join(ref_chunks))
+            def _save_and_normalize() -> tuple[str, str]:
+                with tempfile.NamedTemporaryFile(suffix=ref_suffix, delete=False) as tmp:
+                    upload = tmp.name
+                    tmp.write(b"".join(ref_chunks))
+                normalized, _ = normalize_reference_audio(upload)
+                return upload, str(normalized)
 
             try:
-                normalized_path, _ = normalize_reference_audio(upload_path)
-                ref_audio_path = str(normalized_path)
+                upload_path, ref_audio_path = await asyncio.to_thread(_save_and_normalize)
             except ValueError as exc:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
