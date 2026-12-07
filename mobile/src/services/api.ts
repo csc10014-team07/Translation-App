@@ -167,7 +167,8 @@ export async function transcribeAudio(
 
 /**
  * POST /api/ocr — send an image file and get back extracted (and optionally
- * translated) text. Pass `ocrOnly` to skip the server-side translation stage.
+ * translated) text. Pass `ocrOnly` to skip the server-side translation stage,
+ * and `signal` to abort the upload when the caller leaves the screen.
  */
 export async function ocrImage(
   imageUri: string,
@@ -175,6 +176,7 @@ export async function ocrImage(
   contextPreset?: string,
   customContext?: string,
   ocrOnly = false,
+  signal?: AbortSignal,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const { fileName, mimeType } = getImageFileInfo(imageUri);
@@ -187,6 +189,7 @@ export async function ocrImage(
 
   const response = await apiClient.post<OCRResponse>('/api/ocr', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    signal,
   });
   return response.data;
 }

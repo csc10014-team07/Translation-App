@@ -180,6 +180,9 @@ export const strings = {
       'Định dạng ảnh chưa hỗ trợ. Chọn ảnh JPG/PNG hoặc chụp lại.',
     errorInvalidImage: 'Ảnh không hợp lệ hoặc bị hỏng. Chụp lại hoặc chọn ảnh khác.',
     errorServer: 'Máy chủ nhận dạng chữ đang gặp lỗi. Thử lại sau.',
+    errorCaptureFailed: 'Không chụp được ảnh. Thử lại.',
+    errorLibraryFailed:
+      'Không mở được thư viện ảnh. Kiểm tra quyền truy cập ảnh.',
     retake: 'Chụp lại',
     permissionTitle: 'Cần quyền dùng camera',
     permissionBody:

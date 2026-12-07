@@ -96,6 +96,13 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const ocrLanguageRef = useRef(inputLanguage);
   // Cờ mounted để không set state / điều hướng sau khi màn đã đóng.
   const mountedRef = useRef(true);
+  // Huỷ request OCR đang bay (rời màn, chụp lại, đổi ngôn ngữ) thay vì để nó
+  // chạy tiếp trên mạng rồi vứt kết quả.
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const abortOcr = useCallback(() => {
+    ocrAbortRef.current?.abort();
+    ocrAbortRef.current = null;
+  }, []);
 
   // Giữ tham chiếu mới nhất của getPermission để listener không cần re-subscribe.
   const getPermissionRef = useRef(getPermission);
@@ -140,10 +147,11 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     return () => {
       mountedRef.current = false;
       ocrSessionRef.current += 1; // bỏ mọi kết quả OCR đang chờ
+      abortOcr(); // huỷ request đang bay, không để server xử lý tiếp
       turnOffTorch();
       cameraRef.current = null;
     };
-  }, [turnOffTorch]);
+  }, [turnOffTorch, abortOcr]);
 
   // Khi rời khỏi trạng thái camera (noPermission) → tắt đèn
   useEffect(() => {
@@ -156,19 +164,24 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     ocrLanguageRef.current = inputLanguage;
     if (camState === 'processing') {
       ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
+      abortOcr();
       setCapturedUri(null);
       setErrorMessage(strings.camera.failHint);
       setCamState('ready');
     }
-  }, [inputLanguage, camState]);
+  }, [inputLanguage, camState, abortOcr]);
 
   // ── Nhận ảnh (chụp/thư viện) → chạy OCR ──
   const handleImagePicked = useCallback(
     (uri: string) => {
+      abortOcr(); // huỷ phiên trước nếu còn đang chạy
       const session = ocrSessionRef.current + 1;
       ocrSessionRef.current = session;
       // Ghi nhớ ngôn ngữ nguồn của phiên này để bỏ kết quả nếu người dùng đổi.
       ocrLanguageRef.current = inputLanguage;
+
+      const controller = new AbortController();
+      ocrAbortRef.current = controller;
 
       setCapturedUri(uri);
       setErrorMessage(strings.camera.failHint);
@@ -177,7 +190,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
 
       void (async () => {
         try {
-          const text = await runOcrOnly(uri);
+          const text = await runOcrOnly(uri, controller.signal);
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
           if (text.length >= 1) {
             requestAutoTranslate(text);
@@ -191,19 +204,29 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
           setErrorMessage(getOcrErrorMessage(e));
           setCamState('error');
+        } finally {
+          if (ocrAbortRef.current === controller) ocrAbortRef.current = null;
         }
       })();
     },
-    [runOcrOnly, requestAutoTranslate, navigation, turnOffTorch, inputLanguage],
+    [
+      runOcrOnly,
+      requestAutoTranslate,
+      navigation,
+      turnOffTorch,
+      inputLanguage,
+      abortOcr,
+    ],
   );
 
   // ── Nút "Chụp lại": quay lại xem trước ──
   const handleRetake = useCallback(() => {
+    abortOcr();
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
     setCapturedUri(null);
     setErrorMessage(strings.camera.failHint);
     setCamState('ready');
-  }, []);
+  }, [abortOcr]);
 
   // ── Nút chụp ──
   const handleCapture = useCallback(async () => {
@@ -215,11 +238,14 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         quality: 0.8,
         skipProcessing: false,
       });
-      if (photo?.uri) {
+      if (photo?.uri && mountedRef.current) {
         handleImagePicked(photo.uri);
       }
     } catch {
-      // Bỏ qua lỗi chụp.
+      if (mountedRef.current) {
+        setErrorMessage(strings.camera.errorCaptureFailed);
+        setCamState('error');
+      }
     } finally {
       capturingRef.current = false;
     }
@@ -237,18 +263,22 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       });
       if (result.canceled) return;
       const uri = result.assets[0]?.uri;
-      if (uri) handleImagePicked(uri);
+      if (uri && mountedRef.current) handleImagePicked(uri);
     } catch {
-      // Bỏ qua lỗi chọn ảnh.
+      if (mountedRef.current) {
+        setErrorMessage(strings.camera.errorLibraryFailed);
+        setCamState('error');
+      }
     }
   }, [handleImagePicked]);
 
   // ── Nút đóng: huỷ phiên hiện tại rồi quay lại ──
   const handleClose = useCallback(() => {
+    abortOcr(); // huỷ request OCR đang bay
     ocrSessionRef.current += 1; // bỏ kết quả OCR của phiên này
     turnOffTorch();
     navigation.goBack();
-  }, [turnOffTorch, navigation]);
+  }, [abortOcr, turnOffTorch, navigation]);
 
   // ── noPermission: mở Cài đặt ──
   const handleOpenSettings = useCallback(() => {

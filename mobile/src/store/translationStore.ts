@@ -74,7 +74,7 @@ export interface TranslationState {
   setTargetLanguage: (lang: string) => void;
   transcribeAudio: (audioUri: string) => Promise<void>;
   processImage: (imageUri: string) => Promise<void>;
-  runOcrOnly: (imageUri: string) => Promise<string>;
+  runOcrOnly: (imageUri: string, signal?: AbortSignal) => Promise<string>;
   translate: () => Promise<void>;
   setReferenceAudio: (uri: string | null) => void;
   synthesize: () => Promise<void>;
@@ -202,7 +202,10 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  runOcrOnly: async (imageUri: string): Promise<string> => {
+  runOcrOnly: async (
+    imageUri: string,
+    signal?: AbortSignal,
+  ): Promise<string> => {
     // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
     // `ocrOnly=true` để backend bỏ hẳn Stage 2 (TranslateGemma).
     const { targetLanguage } = get();
@@ -212,6 +215,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       undefined,
       undefined,
       true,
+      signal,
     );
     return (result.extracted_text ?? '').trim();
   },
