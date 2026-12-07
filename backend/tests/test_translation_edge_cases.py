@@ -49,7 +49,7 @@ def build_payload(text):
 
 
 def main():
-    print(f"Translation edge-case evaluation")
+    print("Translation edge-case evaluation")
     print(f"API: {API_URL}")
     print(f"Started: {datetime.now().isoformat(timespec='seconds')}")
     print("-" * 90)
