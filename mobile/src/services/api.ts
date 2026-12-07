@@ -95,6 +95,33 @@ export function getAudioFileInfo(
   return { fileName, mimeType };
 }
 
+const IMAGE_MIME_MAP: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  bmp: 'image/bmp',
+  tif: 'image/tiff',
+  tiff: 'image/tiff',
+  webp: 'image/webp',
+};
+
+/**
+ * Tên file + MIME cho ảnh gửi lên `/api/ocr`. URI không có đuôi (ví dụ blob
+ * URL) thì mặc định JPEG; backend kiểm tra đuôi file nên tên phải có đuôi.
+ */
+export function getImageFileInfo(uri: string): {
+  fileName: string;
+  mimeType: string;
+} {
+  const lastPart = uri.split('/').pop()?.split('?')[0] ?? '';
+  const dotIndex = lastPart.lastIndexOf('.');
+  const ext = dotIndex > 0 ? lastPart.slice(dotIndex + 1).toLowerCase() : '';
+  return {
+    fileName: ext ? lastPart : 'image.jpg',
+    mimeType: IMAGE_MIME_MAP[ext] ?? 'image/jpeg',
+  };
+}
+
 /**
  * Read a local file URI and append it as a multipart field.
  * expo-file-system is used to convert the uri into a blob-compatible object
@@ -150,9 +177,7 @@ export async function ocrImage(
   ocrOnly = false,
 ): Promise<OCRResponse> {
   const form = new FormData();
-  const fileName = imageUri.split('/').pop() ?? 'image.jpg';
-  const ext = fileName.split('.').pop()?.toLowerCase() ?? 'jpg';
-  const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
+  const { fileName, mimeType } = getImageFileInfo(imageUri);
   appendFileToForm(form, 'image', imageUri, mimeType, fileName);
 
   if (targetLanguage) form.append('target_language', targetLanguage);

@@ -231,6 +231,9 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         quality: 0.8,
+        // iOS: xin bản JPEG thay vì HEIC để RapidOCR/Pillow đọc được.
+        preferredAssetRepresentationMode:
+          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
       });
       if (result.canceled) return;
       const uri = result.assets[0]?.uri;
