@@ -139,13 +139,15 @@ export async function transcribeAudio(
 }
 
 /**
- * POST /api/ocr — send an image file and get back Vietnamese text.
+ * POST /api/ocr — send an image file and get back extracted (and optionally
+ * translated) text. Pass `ocrOnly` to skip the server-side translation stage.
  */
 export async function ocrImage(
   imageUri: string,
   targetLanguage?: string,
   contextPreset?: string,
   customContext?: string,
+  ocrOnly = false,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const fileName = imageUri.split('/').pop() ?? 'image.jpg';
@@ -156,6 +158,7 @@ export async function ocrImage(
   if (targetLanguage) form.append('target_language', targetLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);
+  if (ocrOnly) form.append('ocr_only', 'true');
 
   const response = await apiClient.post<OCRResponse>('/api/ocr', form, {
     headers: { 'Content-Type': 'multipart/form-data' },

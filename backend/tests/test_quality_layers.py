@@ -221,6 +221,61 @@ def test_bug_05_ocr_latency_excludes_translation_stage(monkeypatch):
 
 
 @pytest.mark.integration
+def test_ocr_only_skips_translation_stage():
+    """Camera scan path: ocr_only=true must not call TranslateGemma."""
+    translate_calls: list[str] = []
+
+    class CountingTranslation(_FakeTranslation):
+        def translate(self, text: str, **kwargs) -> str:
+            translate_calls.append(text)
+            return super().translate(text, **kwargs)
+
+    manager = _FakeManager(translation=CountingTranslation())
+    client = _client_with_manager(manager)
+    try:
+        response = client.post(
+            "/api/ocr",
+            files={"image": ("notice.png", _png_bytes(), "image/png")},
+            data={"ocr_only": "true"},
+        )
+    finally:
+        _clear_overrides()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["extracted_text"] == "Hello"
+    assert body["translated_text"] == ""
+    assert body["vietnamese_text"] == "Hello"
+    assert translate_calls == []
+
+
+@pytest.mark.integration
+def test_ocr_translation_failure_keeps_extracted_text():
+    """A Stage 2 failure must not throw away successful OCR output."""
+
+    class FailingTranslation:
+        def translate(self, text: str, **kwargs) -> str:
+            raise RuntimeError("TranslateGemma unavailable")
+
+    manager = _FakeManager(translation=FailingTranslation())
+    client = _client_with_manager(manager)
+    try:
+        response = client.post(
+            "/api/ocr",
+            files={"image": ("notice.png", _png_bytes(), "image/png")},
+            data={"target_language": "vi"},
+        )
+    finally:
+        _clear_overrides()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["extracted_text"] == "Hello"
+    assert body["translated_text"] == ""
+    assert body["vietnamese_text"] == "Hello"
+
+
+@pytest.mark.integration
 def test_system_health_translate_and_metrics_contract(monkeypatch):
     """System path: health probe -> translation -> metrics share a working manager."""
     manager = _FakeManager(translation=_FakeTranslation(delay_s=0.01))

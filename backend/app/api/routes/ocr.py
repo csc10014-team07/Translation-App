@@ -29,7 +29,7 @@ _MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
     description=(
         "Upload an image file (PNG, JPEG, WebP, BMP, TIFF) to extract text regions "
         "via RapidOCR on CPU (0MB VRAM), automatically detect the language, and "
-        "produce a context-aware translation via TranslateGemma."
+        "(unless ocr_only=true) produce a context-aware translation via TranslateGemma."
     ),
 )
 async def ocr_image(
@@ -38,9 +38,10 @@ async def ocr_image(
     source_language: str | None = Form(None),
     context_preset: str = Form("General"),
     custom_context: str = Form(""),
+    ocr_only: bool = Form(False),
     manager: ModelManager = Depends(dep_model_manager),  # noqa: B008
 ) -> OCRResponse:
-    """Run two-stage image translation: RapidOCR extraction + TranslateGemma context translation."""
+    """Extract text with RapidOCR and, unless ``ocr_only`` is set, translate it."""
     t0 = time.monotonic()
 
     # ── 1. Validate file extension ─────────────────────────────────────────
@@ -116,7 +117,7 @@ async def ocr_image(
     resolved_source = (source_language or "").strip() or detected_lang
 
     translated_text = ""
-    if extracted_text.strip():
+    if extracted_text.strip() and not ocr_only:
         try:
             translation = await manager.get_translation()
             raw_res = await asyncio.get_event_loop().run_in_executor(
@@ -131,17 +132,16 @@ async def ocr_image(
             )
             translated_text = raw_res[0] if isinstance(raw_res, tuple) else raw_res
         except Exception as exc:  # noqa: BLE001
+            # The extracted text is still useful without the translation, and
+            # the camera path only needs OCR (ocr_only). Do not discard it.
             logger.warning("Stage 2 translation failed: %s", exc)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Translation service unavailable: {exc}",
-            ) from exc
+            translated_text = ""
 
     # Determine backward-compatible vietnamese_text for mobile client
     if detected_lang.lower() == "vi":
         vietnamese_text = extracted_text
     elif resolved_target.lower() == "vi":
-        vietnamese_text = translated_text
+        vietnamese_text = translated_text or extracted_text
     else:
         vietnamese_text = extracted_text or translated_text
 

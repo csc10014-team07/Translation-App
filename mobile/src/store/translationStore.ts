@@ -204,8 +204,15 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
 
   runOcrOnly: async (imageUri: string): Promise<string> => {
     // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
+    // `ocrOnly=true` để backend bỏ hẳn Stage 2 (TranslateGemma).
     const { targetLanguage } = get();
-    const result = await apiOcrImage(imageUri, targetLanguage || undefined);
+    const result = await apiOcrImage(
+      imageUri,
+      targetLanguage || undefined,
+      undefined,
+      undefined,
+      true,
+    );
     return (result.extracted_text ?? '').trim();
   },
 

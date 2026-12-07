@@ -139,7 +139,10 @@ vì `LANGUAGE_NAMES` map cả hai dạng (xem mục 2).
   - `source_language`: nếu client gửi thì **dùng thẳng**; nếu không thì lấy
     `detected_lang`.
   - Nếu `extracted_text` rỗng → `translated_text = ""` (bỏ qua bước dịch).
-  - Lỗi dịch Stage 2 → **HTTP 502**; lỗi OCR engine → 503.
+  - `ocr_only=true` → bỏ hẳn Stage 2 (dùng cho luồng camera chỉ lấy chữ);
+    `translated_text = ""` nhưng `extracted_text` vẫn trả về.
+  - Lỗi dịch Stage 2 → **HTTP 200** với `translated_text = ""` (chỉ ghi log);
+    lỗi OCR engine → 503.
 
 ### 2.5. TTS (`/api/tts`) — **có** kiểm tra ngôn ngữ, chọn engine theo luật cứng
 
