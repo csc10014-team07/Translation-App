@@ -1,5 +1,12 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import type { OCRLine } from '../services/api';
 import { strings } from '../constants/strings';
 import { cameraColors } from '../theme/colors';
@@ -12,7 +19,8 @@ interface Props {
   imageHeight: number;
   containerWidth: number;
   containerHeight: number;
-  onPressLine: (line: OCRLine) => void;
+  /** Có thể bỏ trống khi lớp phủ chỉ để hiển thị (không cần chạm). */
+  onPressLine?: (line: OCRLine) => void;
 }
 
 export default function TranslatedTextOverlay({
@@ -49,36 +57,49 @@ export default function TranslatedTextOverlay({
         const lineHeight = fontSize * 1.18;
         const maxLines = Math.max(1, Math.floor((boxHeight - s(4)) / lineHeight));
 
+        const boxStyle: StyleProp<ViewStyle> = [
+          styles.hitArea,
+          {
+            left,
+            top,
+            width: boxWidth,
+            height: boxHeight,
+            transform: angle ? [{ rotate: `${angle}deg` }] : undefined,
+          },
+        ];
+
+        const content =
+          translated.length > 0 ? (
+            <View style={styles.translationChip}>
+              <Text
+                style={[styles.translationText, { fontSize, lineHeight }]}
+                numberOfLines={maxLines}
+                ellipsizeMode="tail"
+              >
+                {translated}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.outline} />
+          );
+
+        if (!onPressLine) {
+          return (
+            <View key={`ocr-line-${index}`} style={boxStyle}>
+              {content}
+            </View>
+          );
+        }
+
         return (
           <Pressable
             key={`ocr-line-${index}`}
             onPress={() => onPressLine(line)}
             accessibilityRole="button"
             accessibilityLabel={`${strings.accessibility.ocrLine} ${line.text}`}
-            style={[
-              styles.hitArea,
-              {
-                left,
-                top,
-                width: boxWidth,
-                height: boxHeight,
-                transform: angle ? [{ rotate: `${angle}deg` }] : undefined,
-              },
-            ]}
+            style={boxStyle}
           >
-            {translated.length > 0 ? (
-              <View style={styles.translationChip}>
-                <Text
-                  style={[styles.translationText, { fontSize, lineHeight }]}
-                  numberOfLines={maxLines}
-                  ellipsizeMode="tail"
-                >
-                  {translated}
-                </Text>
-              </View>
-            ) : (
-              <View style={styles.outline} />
-            )}
+            {content}
           </Pressable>
         );
       })}

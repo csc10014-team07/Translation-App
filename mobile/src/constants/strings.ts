@@ -51,6 +51,13 @@ export const strings = {
     voiceSampleActive: 'Đang dùng giọng mẫu',
     voiceClonedNote: 'Đã dùng giọng mẫu',
     voiceCloneFallbackNote: 'Không dùng được giọng mẫu, đã dùng giọng mặc định',
+    // ── Chọn kiểu kết quả khi quét ảnh ──
+    cameraOutputLabel: 'Kết quả quét ảnh',
+    outputText: 'Văn bản',
+    outputImage: 'Ảnh',
+    imageResultTitle: 'Bản dịch trên ảnh',
+    showTextResult: 'Xem văn bản',
+    showImageResult: 'Xem ảnh',
   },
 
   voiceClone: {
@@ -226,5 +233,7 @@ export const strings = {
     changeTarget: 'bấm để đổi ngôn ngữ',
     toggleTranslation: 'Bật tắt lớp bản dịch trên ảnh',
     ocrLine: 'Vùng chữ đã nhận dạng. Chạm để xem chi tiết.',
+    cameraOutput: 'Chọn kiểu kết quả khi quét ảnh',
+    toggleResultView: 'Chuyển giữa ảnh và văn bản',
   },
 } as const;

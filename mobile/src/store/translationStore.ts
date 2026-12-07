@@ -34,6 +34,19 @@ export type ToneId = 'formal' | 'friendly' | 'academic' | 'business';
 
 type Phase = 'idle' | 'translating' | 'result' | 'error';
 
+export interface OCRResultPayload {
+  text: string;
+  boxes: OCRBox[];
+  lines: OCRLine[];
+  imageWidth: number;
+  imageHeight: number;
+}
+
+/** Ảnh đã chụp kèm kết quả OCR để hiển thị lại trong app. */
+export interface CapturedImage extends OCRResultPayload {
+  uri: string;
+}
+
 export interface TranslationState {
   // ── Input ──
   inputMode: InputMode;
@@ -46,6 +59,8 @@ export interface TranslationState {
   translatedText: string;
   translatedLanguage: string;
   sourceLanguage: string;
+  /** Ảnh chụp gần nhất (chế độ kết quả ảnh); null khi không có. */
+  capturedImage: CapturedImage | null;
 
   // ── Voice cloning ──
   referenceAudioUri: string | null;
@@ -75,13 +90,7 @@ export interface TranslationState {
   setTargetLanguage: (lang: string) => void;
   transcribeAudio: (audioUri: string) => Promise<void>;
   processImage: (imageUri: string) => Promise<void>;
-  runOcrOnly: (imageUri: string) => Promise<{
-    text: string;
-    boxes: OCRBox[];
-    lines: OCRLine[];
-    imageWidth: number;
-    imageHeight: number;
-  }>;
+  runOcrOnly: (imageUri: string) => Promise<OCRResultPayload>;
   translate: () => Promise<void>;
   setReferenceAudio: (uri: string | null) => void;
   synthesize: () => Promise<void>;
@@ -102,6 +111,10 @@ export interface TranslationState {
   setTargetLang: (code: string) => void;
   requestAutoTranslate: (text: string) => void;
   consumeAutoTranslate: () => boolean;
+  /** Lưu ảnh + kết quả OCR để màn Dịch hiển thị lại dưới dạng ảnh. */
+  setCapturedImage: (image: CapturedImage) => void;
+  /** Bỏ ảnh đã lưu (khi người dùng xoá văn bản hoặc chụp lại ở chế độ text). */
+  clearCapturedImage: () => void;
 }
 
 // ──────────────────────────────────────────────
@@ -122,6 +135,7 @@ const initialState = {
   translatedText: '',
   translatedLanguage: '',
   sourceLanguage: '',
+  capturedImage: null as CapturedImage | null,
   referenceAudioUri: null as string | null,
   synthesizedAudioUri: null as string | null,
   isTranscribing: false,
@@ -151,7 +165,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     if (!supportsSpeechToText(lang)) {
       get().stopStreaming();
     }
-    set({ inputLanguage: lang, error: null });
+    set({ inputLanguage: lang, error: null, capturedImage: null });
   },
 
   setVietnameseText: (text) => set({ vietnameseText: text }),
@@ -210,13 +224,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  runOcrOnly: async (imageUri: string): Promise<{
-    text: string;
-    boxes: OCRBox[];
-    lines: OCRLine[];
-    imageWidth: number;
-    imageHeight: number;
-  }> => {
+  runOcrOnly: async (imageUri: string): Promise<OCRResultPayload> => {
     // Extract text and box coordinates only. Do not write to the store; the
     // camera shows detected regions first and sends text to translate on confirm.
     // Gửi kèm ngôn ngữ nguồn người dùng đã chọn và ngữ cảnh (giọng văn/ghi chú)
@@ -447,9 +455,15 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   setText: (text) => {
     const { phase } = get();
     if (phase === 'result' || phase === 'error') {
-      set({ vietnameseText: text, phase: 'idle', translatedText: '', translateError: null });
+      set({
+        vietnameseText: text,
+        phase: 'idle',
+        translatedText: '',
+        translateError: null,
+        capturedImage: null,
+      });
     } else {
-      set({ vietnameseText: text });
+      set({ vietnameseText: text, capturedImage: null });
     }
   },
 
@@ -459,6 +473,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       translatedText: '',
       translateError: null,
       phase: 'idle',
+      capturedImage: null,
     }),
 
   toggleTone: (tone) => {
@@ -467,9 +482,9 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       ? tones.filter((t) => t !== tone)
       : [...tones, tone];
     if (phase === 'result' || phase === 'error') {
-      set({ tones: next, phase: 'idle', translatedText: '', translateError: null });
+      set({ tones: next, phase: 'idle', translatedText: '', translateError: null, capturedImage: null });
     } else {
-      set({ tones: next });
+      set({ tones: next, capturedImage: null });
     }
   },
 
@@ -477,9 +492,9 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     const trimmed = note.slice(0, 200);
     const { phase } = get();
     if (phase === 'result' || phase === 'error') {
-      set({ contextNote: trimmed, phase: 'idle', translatedText: '', translateError: null });
+      set({ contextNote: trimmed, phase: 'idle', translatedText: '', translateError: null, capturedImage: null });
     } else {
-      set({ contextNote: trimmed });
+      set({ contextNote: trimmed, capturedImage: null });
     }
   },
 
@@ -502,9 +517,10 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         phase: 'idle',
         translatedText: '',
         translateError: null,
+        capturedImage: null,
       });
     } else {
-      set({ inputLanguage: code, targetLanguage: nextTarget });
+      set({ inputLanguage: code, targetLanguage: nextTarget, capturedImage: null });
     }
 
     // Lưu bền thành nguồn mặc định cho lần mở app sau.
@@ -525,9 +541,10 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         phase: 'idle',
         translatedText: '',
         translateError: null,
+        capturedImage: null,
       });
     } else {
-      set({ targetLanguage: code, inputLanguage: nextSource });
+      set({ targetLanguage: code, inputLanguage: nextSource, capturedImage: null });
     }
   },
 
@@ -539,6 +556,10 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     set({ pendingAutoTranslate: false });
     return prev;
   },
+
+  setCapturedImage: (image) => set({ capturedImage: image }),
+
+  clearCapturedImage: () => set({ capturedImage: null }),
 }));
 
 // ──────────────────────────────────────────────

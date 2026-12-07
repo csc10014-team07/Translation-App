@@ -25,6 +25,7 @@ import ToneChip from '../components/ToneChip';
 import PrimaryButton from '../components/PrimaryButton';
 import ErrorCard from '../components/ErrorCard';
 import VoiceCloneSheet from '../components/VoiceCloneSheet';
+import ImageResultCard from '../components/ImageResultCard';
 import { strings } from '../constants/strings';
 import {
   getSourceFullLabel,
@@ -80,6 +81,17 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
   const contextOpen = useTranslationStore((st) => st.contextOpen);
   const toggleContext = useTranslationStore((st) => st.toggleContext);
   const translate = useTranslationStore((st) => st.translate);
+  const capturedImage = useTranslationStore((st) => st.capturedImage);
+  const clearCapturedImage = useTranslationStore((st) => st.clearCapturedImage);
+  const cameraOutput = useSettingsStore((st) => st.cameraOutput);
+  const setCameraOutput = useSettingsStore((st) => st.setCameraOutput);
+
+  // ── Kiểu hiển thị kết quả (ảnh hoặc văn bản) ──
+  // Ảnh vừa chụp luôn được ưu tiên hiển thị; người dùng đổi sang văn bản được.
+  const [resultView, setResultView] = useState<'image' | 'text'>('text');
+  useEffect(() => {
+    if (capturedImage !== null) setResultView('image');
+  }, [capturedImage]);
 
   // ── Trạng thái copy ──
   const [copied, setCopied] = useState(false);
@@ -165,6 +177,12 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
   // Nút Dịch chỉ hiện ở phase idle / translating
   const showTranslateBar = phase === 'idle' || phase === 'translating';
 
+  // Kết quả dạng ảnh: hiện khi người dùng đang xem ảnh, hoặc khi bản dịch chưa
+  // xong (để ảnh vừa chụp không biến mất trong lúc chờ dịch).
+  const showImageResult =
+    capturedImage !== null && (resultView === 'image' || phase !== 'result');
+  const showTextResult = phase === 'result' && !showImageResult;
+
   // Ngôn ngữ đích có giọng đọc (TTS) hay không — quyết định hiện nút "Đọc to".
   const ttsSupported = supportsTts(targetLanguage);
 
@@ -204,8 +222,9 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
 
   const handleClear = useCallback(() => {
     clearText();
+    clearCapturedImage();
     inputRef.current?.focus();
-  }, [clearText]);
+  }, [clearText, clearCapturedImage]);
 
   // ── Mic: chỉ mở màn Giọng nói khi nguồn hỗ trợ ASR ──
   const handleMic = useCallback(() => {
@@ -292,6 +311,54 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
                 )}, ${strings.accessibility.changeTarget}`}
               />
             </View>
+
+            {/* CHỌN KIỂU KẾT QUẢ KHI QUÉT ẢNH — lưu cho lần sau */}
+            {supportsOcr(inputLanguage) && (
+              <View style={[styles.outputRow, { marginTop: vs(8) }]}>
+                <ThemedText style={[styles.outputLabel, { color: colors.textSecondary }]}>
+                  {strings.home.cameraOutputLabel}
+                </ThemedText>
+                <View
+                  style={[
+                    styles.outputSwitch,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border },
+                  ]}
+                >
+                  {(['text', 'image'] as const).map((option) => {
+                    const active = cameraOutput === option;
+                    const label =
+                      option === 'text' ? strings.home.outputText : strings.home.outputImage;
+                    return (
+                      <Pressable
+                        key={option}
+                        onPress={() => setCameraOutput(option)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                        accessibilityLabel={label}
+                        style={[
+                          styles.outputOption,
+                          active && { backgroundColor: colors.primary },
+                        ]}
+                      >
+                        <Ionicons
+                          name={option === 'text' ? 'text-outline' : 'image-outline'}
+                          size={ms(16)}
+                          color={active ? colors.onPrimary : colors.textSecondary}
+                        />
+                        <ThemedText
+                          style={[
+                            styles.outputOptionLabel,
+                            { color: active ? colors.onPrimary : colors.textSecondary },
+                          ]}
+                        >
+                          {label}
+                        </ThemedText>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </View>
+            )}
           </View>
         </View>
 
@@ -391,8 +458,18 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
               </ThemedText>
             )}
 
-            {/* THẺ KẾT QUẢ — chỉ hiện khi phase === 'result' */}
-            {phase === 'result' && (
+            {/* THẺ KẾT QUẢ ẢNH — ảnh đã chụp + bản dịch phủ lên */}
+            {showImageResult && capturedImage !== null && (
+              <View style={{ marginTop: vs(14) }}>
+                <ImageResultCard
+                  image={capturedImage}
+                  onShowText={() => setResultView('text')}
+                />
+              </View>
+            )}
+
+            {/* THẺ KẾT QUẢ VĂN BẢN — chỉ hiện khi dịch xong và đang xem văn bản */}
+            {showTextResult && (
               <View
                 style={[
                   styles.resultCard,
@@ -403,10 +480,35 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
                   },
                 ]}
               >
-                {/* Nhãn ngôn ngữ đích */}
-                <ThemedText style={[styles.resultLang, { color: colors.primary }]}>
-                  {getTargetLabel(targetLanguage)}
-                </ThemedText>
+                {/* Nhãn ngôn ngữ đích + nút quay lại xem ảnh */}
+                <View style={styles.resultHeaderRow}>
+                  <ThemedText style={[styles.resultLang, { color: colors.primary }]}>
+                    {getTargetLabel(targetLanguage)}
+                  </ThemedText>
+                  {capturedImage !== null && (
+                    <Pressable
+                      onPress={() => setResultView('image')}
+                      accessibilityRole="button"
+                      accessibilityLabel={strings.accessibility.toggleResultView}
+                      hitSlop={s(6)}
+                      style={({ pressed }) => [
+                        styles.resultViewToggle,
+                        { opacity: pressed ? 0.7 : 1 },
+                      ]}
+                    >
+                      <Ionicons
+                        name="image-outline"
+                        size={ms(18)}
+                        color={colors.primary}
+                      />
+                      <ThemedText
+                        style={[styles.resultViewToggleLabel, { color: colors.primary }]}
+                      >
+                        {strings.home.showImageResult}
+                      </ThemedText>
+                    </Pressable>
+                  )}
+                </View>
 
                 {/* Bản dịch */}
                 <ThemedText
@@ -715,6 +817,37 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
 
+  // ── Chọn kiểu kết quả quét ảnh ──
+  outputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minHeight: vs(40),
+  },
+  outputLabel: {
+    fontSize: ms(14),
+    fontWeight: '600',
+  },
+  outputSwitch: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: s(12),
+    padding: s(3),
+    gap: s(3),
+  },
+  outputOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: s(5),
+    paddingVertical: vs(5),
+    paddingHorizontal: s(10),
+    borderRadius: s(9),
+  },
+  outputOptionLabel: {
+    fontSize: ms(13),
+    fontWeight: '700',
+  },
+
   // ── Scroll ──
   scrollArea: {
     flex: 1,
@@ -823,6 +956,22 @@ const styles = StyleSheet.create({
   },
   resultLang: {
     fontSize: ms(13),
+    fontWeight: '700',
+  },
+  resultHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  resultViewToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: s(6),
+    paddingVertical: vs(4),
+    paddingLeft: s(8),
+  },
+  resultViewToggleLabel: {
+    fontSize: ms(14),
     fontWeight: '700',
   },
   resultText: {

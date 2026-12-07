@@ -28,6 +28,7 @@ import TextRegionOverlay from '../components/TextRegionOverlay';
 import TranslatedTextOverlay from '../components/TranslatedTextOverlay';
 import { strings } from '../constants/strings';
 import { useTranslationStore, isNetworkError } from '../store/translationStore';
+import { useSettingsStore } from '../store/settingsStore';
 import { getHttpStatus } from '../services/api';
 import type { OCRBox, OCRLine } from '../services/api';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
@@ -94,6 +95,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
 
   const runOcrOnly = useTranslationStore((st) => st.runOcrOnly);
   const requestAutoTranslate = useTranslationStore((st) => st.requestAutoTranslate);
+  const setCapturedImage = useTranslationStore((st) => st.setCapturedImage);
+  const clearCapturedImage = useTranslationStore((st) => st.clearCapturedImage);
+  // Người dùng chọn kết quả quét ảnh = "Văn bản" hay "Ảnh" ở màn Dịch.
+  const cameraOutput = useSettingsStore((st) => st.cameraOutput);
   // Ngôn ngữ NGUỒN hiện tại. OCR KHÔNG tự đổi nguồn theo kết quả nhận dạng
   // (detect_language của backend dễ nhầm) — chỉ giữ nguyên lựa chọn của người dùng.
   const inputLanguage = useTranslationStore((st) => st.inputLanguage);
@@ -224,9 +229,23 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const handleTranslateDetected = useCallback(() => {
     if (!ocrResult) return;
     ocrSessionRef.current += 1; // chốt phiên, không nhận thêm kết quả cũ
+    // Kết quả ảnh: giữ ảnh + vị trí chữ để màn Dịch hiển thị lại được.
+    if (cameraOutput === 'image' && capturedUri !== null) {
+      setCapturedImage({ uri: capturedUri, ...ocrResult });
+    } else {
+      clearCapturedImage();
+    }
     requestAutoTranslate(ocrResult.text);
     navigation.goBack();
-  }, [ocrResult, requestAutoTranslate, navigation]);
+  }, [
+    ocrResult,
+    capturedUri,
+    cameraOutput,
+    setCapturedImage,
+    clearCapturedImage,
+    requestAutoTranslate,
+    navigation,
+  ]);
 
   // ── Nút "Chụp lại": quay lại xem trước ──
   const handleRetake = useCallback(() => {
