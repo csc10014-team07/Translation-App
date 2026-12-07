@@ -64,6 +64,15 @@ def test_detect_language_empty():
     assert detect_language("   ") == "en"
 
 
+def test_detect_language_ignores_sparse_vietnamese_fragments():
+    mixed = (
+        "We Care About Your Privacy. We and our 663 partner(s) store and access "
+        "personal data. OpenCode - lệnh push - M đánh"
+    )
+    assert detect_language(mixed) == "en"
+    assert detect_language("Please meet me at the café tomorrow") == "en"
+
+
 def test_build_text_boxes_returns_four_corners_rect():
     raw = [[[10, 20], [110, 22], [108, 60], [12, 58]]]
     boxes = build_text_boxes(raw, image_width=200, image_height=100)

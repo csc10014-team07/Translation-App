@@ -140,28 +140,44 @@ def build_text_regions(
     return regions
 
 
+_VIETNAMESE_CHARS = frozenset(
+    "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ"
+)
+# A Vietnamese sentence has diacritics on a large share of its letters. A few
+# accented characters in otherwise English text (browser tabs, names, loan
+# words) must not flip the whole image to Vietnamese.
+_VIETNAMESE_DIACRITIC_RATIO = 0.08
+# One misread CJK glyph (icons, symbols) must not turn an English photo into
+# Chinese, so require both a minimum count and a minimum share.
+_MIN_CJK_CHARS = 2
+_CJK_CHAR_RATIO = 0.05
+
+
 def detect_language(text: str) -> str:
     """Heuristic / frequency auto-language detector for Vietnamese, English, Chinese, Japanese."""
-    if not text.strip():
+    stripped = text.strip()
+    if not stripped:
         return "en"
 
-    # Vietnamese specific diacritic characters
-    vi_chars = set("àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ")
-    lower = text.lower()
-    if any(c in vi_chars for c in lower):
-        return "vi"
+    lower = stripped.lower()
+    letters = [char for char in lower if char.isalpha()]
+    if letters:
+        vietnamese_letters = sum(
+            1 for char in letters if char in _VIETNAMESE_CHARS
+        )
+        if vietnamese_letters / len(letters) >= _VIETNAMESE_DIACRITIC_RATIO:
+            return "vi"
 
     # Japanese Hiragana / Katakana
-    for char in text:
+    for char in stripped:
         cp = ord(char)
         if (0x3040 <= cp <= 0x309F) or (0x30A0 <= cp <= 0x30FF):
             return "ja"
 
     # Chinese CJK Unified Ideographs
-    for char in text:
-        cp = ord(char)
-        if 0x4E00 <= cp <= 0x9FFF:
-            return "zh"
+    cjk_chars = sum(1 for char in stripped if 0x4E00 <= ord(char) <= 0x9FFF)
+    if cjk_chars >= _MIN_CJK_CHARS and cjk_chars / len(stripped) >= _CJK_CHAR_RATIO:
+        return "zh"
 
     return "en"
 
