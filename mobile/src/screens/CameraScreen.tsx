@@ -28,10 +28,21 @@ import TextRegionOverlay from '../components/TextRegionOverlay';
 import TranslatedTextOverlay from '../components/TranslatedTextOverlay';
 import { strings } from '../constants/strings';
 import { useTranslationStore, isNetworkError } from '../store/translationStore';
+import { getHttpStatus } from '../services/api';
 import type { OCRBox, OCRLine } from '../services/api';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
 type CamState = 'ready' | 'processing' | 'detected' | 'error' | 'noPermission';
+
+/** Map an OCR request failure to a message that matches the real cause. */
+function ocrErrorMessage(error: unknown): string {
+  if (isNetworkError(error)) return strings.error.network;
+  const status = getHttpStatus(error);
+  if (status === 413) return strings.camera.imageTooLarge;
+  if (status === 415) return strings.camera.unsupportedFormat;
+  if (status === 502 || status === 503) return strings.camera.serverBusy;
+  return strings.camera.failHint;
+}
 
 interface OcrResult {
   text: string;
@@ -111,6 +122,15 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const isCameraState = !showNoPermission;
 
   const statusBarStyle = isCameraState ? 'light' : 'auto';
+
+  // Có vùng chữ nhưng backend không dịch được vùng nào → hiện gợi ý thay vì
+  // để overlay trông như đang hiện bản dịch.
+  const translationMissing =
+    camState === 'detected' &&
+    ocrResult !== null &&
+    ocrResult.lines.length > 0 &&
+    !ocrResult.lines.some((line) => line.translated_text.trim());
+  const selectedHasTranslation = Boolean(selectedLine?.translated_text.trim());
 
   // ── Xin quyền khi mount (chỉ tự động hỏi 1 lần) ──
   const didAutoRequestRef = useRef(false);
@@ -192,9 +212,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
           setCamState('error');
         } catch (e) {
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
-          setErrorMessage(
-            isNetworkError(e) ? strings.error.network : strings.camera.failHint,
-          );
+          setErrorMessage(ocrErrorMessage(e));
           setCamState('error');
         }
       })();
@@ -248,7 +266,9 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         handleImagePicked(photo.uri);
       }
     } catch {
-      // Bỏ qua lỗi chụp.
+      if (!mountedRef.current) return;
+      setErrorMessage(strings.camera.captureFailed);
+      setCamState('error');
     } finally {
       capturingRef.current = false;
     }
@@ -265,7 +285,9 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       const uri = result.assets[0]?.uri;
       if (uri) handleImagePicked(uri);
     } catch {
-      // Bỏ qua lỗi chọn ảnh.
+      if (!mountedRef.current) return;
+      setErrorMessage(strings.camera.pickFailed);
+      setCamState('error');
     }
   }, [handleImagePicked]);
 
@@ -463,6 +485,13 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
               <ThemedText style={[styles.detectedHint, { color: cameraColors.descText }]}>
                 {strings.camera.detectedHint(ocrResult.boxes.length)}
               </ThemedText>
+              {translationMissing && (
+                <ThemedText
+                  style={[styles.detectedHint, { color: cameraColors.hintText }]}
+                >
+                  {strings.camera.translationUnavailable}
+                </ThemedText>
+              )}
               <Pressable
                 onPress={() => setShowTranslations((prev) => !prev)}
                 accessibilityRole="button"
@@ -659,13 +688,19 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
               {strings.camera.lineTranslation}
             </ThemedText>
             <ThemedText style={[styles.modalBody, { color: cameraColors.text }]}>
-              {selectedLine?.translated_text || strings.camera.failHint}
+              {selectedLine?.translated_text.trim()
+                ? selectedLine.translated_text
+                : strings.camera.noTranslation}
             </ThemedText>
 
             <View style={{ marginTop: vs(18) }}>
               <PrimaryButton
                 label={
-                  lineCopied ? strings.camera.copied : strings.camera.copyTranslation
+                  lineCopied
+                    ? strings.camera.copied
+                    : selectedHasTranslation
+                      ? strings.camera.copyTranslation
+                      : strings.camera.copyOriginal
                 }
                 iconLeft={lineCopied ? 'checkmark' : 'copy-outline'}
                 onPress={handleCopyLine}

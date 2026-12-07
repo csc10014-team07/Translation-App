@@ -137,6 +137,22 @@ function appendFileToForm(
   } as unknown as Blob);
 }
 
+/**
+ * Return the HTTP status of an axios error when the request reached the
+ * server. Network failures and timeouts return `undefined`.
+ */
+export function getHttpStatus(error: unknown): number | undefined {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'isAxiosError' in error
+  ) {
+    const response = (error as { response?: { status?: number } }).response;
+    return response?.status;
+  }
+  return undefined;
+}
+
 // ──────────────────────────────────────────────
 // API functions
 // ──────────────────────────────────────────────
