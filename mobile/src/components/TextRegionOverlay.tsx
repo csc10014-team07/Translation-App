@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { OCRBox } from '../services/api';
 import { cameraColors } from '../theme/colors';
+import { getOcrBoxLayout } from '../utils/ocrBox';
 import { s } from '../utils/scale';
 
 interface Props {
@@ -39,10 +40,8 @@ export default function TextRegionOverlay({
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       {boxes.map((box, index) => {
-        const left = offsetX + box.left * scale;
-        const top = offsetY + box.top * scale;
-        const boxWidth = (box.right - box.left) * scale;
-        const boxHeight = (box.bottom - box.top) * scale;
+        const { left, top, width: boxWidth, height: boxHeight, angle } =
+          getOcrBoxLayout(box, scale, offsetX, offsetY);
         if (boxWidth <= 0 || boxHeight <= 0) {
           return null;
         }
@@ -56,6 +55,7 @@ export default function TextRegionOverlay({
                 top,
                 width: boxWidth,
                 height: boxHeight,
+                transform: angle ? [{ rotate: `${angle}deg` }] : undefined,
               },
             ]}
           />

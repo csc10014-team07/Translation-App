@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { OCRLine } from '../services/api';
 import { strings } from '../constants/strings';
 import { cameraColors } from '../theme/colors';
+import { getOcrBoxLayout } from '../utils/ocrBox';
 import { s } from '../utils/scale';
 
 interface Props {
@@ -12,15 +13,6 @@ interface Props {
   containerWidth: number;
   containerHeight: number;
   onPressLine: (line: OCRLine) => void;
-}
-
-/** Rotation of the first text edge, so tilted signs stay readable. */
-function boxAngle(points: number[][]): number {
-  if (!Array.isArray(points) || points.length < 2) return 0;
-  const [topLeft, topRight] = points;
-  if (!Array.isArray(topLeft) || !Array.isArray(topRight)) return 0;
-  const angle = (Math.atan2(topRight[1] - topLeft[1], topRight[0] - topLeft[0]) * 180) / Math.PI;
-  return Math.abs(angle) >= 2 ? angle : 0;
 }
 
 export default function TranslatedTextOverlay({
@@ -48,14 +40,11 @@ export default function TranslatedTextOverlay({
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       {lines.map((line, index) => {
-        const left = offsetX + line.left * scale;
-        const top = offsetY + line.top * scale;
-        const boxWidth = (line.right - line.left) * scale;
-        const boxHeight = (line.bottom - line.top) * scale;
+        const { left, top, width: boxWidth, height: boxHeight, angle } =
+          getOcrBoxLayout(line, scale, offsetX, offsetY);
         if (boxWidth <= 0 || boxHeight <= 0) return null;
 
         const translated = line.translated_text.trim();
-        const angle = boxAngle(line.points);
         const fontSize = Math.max(9, Math.min(boxHeight * 0.52, 26));
         const lineHeight = fontSize * 1.18;
         const maxLines = Math.max(1, Math.floor((boxHeight - s(4)) / lineHeight));
