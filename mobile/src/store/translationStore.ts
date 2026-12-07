@@ -178,7 +178,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   },
 
   processImage: async (imageUri: string) => {
-    const { targetLanguage, context } = get();
+    const { targetLanguage, context, inputLanguage } = get();
     set({ isOcrProcessing: true, error: null });
     try {
       const result = await apiOcrImage(
@@ -186,6 +186,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         targetLanguage || undefined,
         undefined,
         context || undefined,
+        inputLanguage,
       );
       if (
         result.detected_language &&
@@ -218,8 +219,17 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   }> => {
     // Extract text and box coordinates only. Do not write to the store; the
     // camera shows detected regions first and sends text to translate on confirm.
-    const { targetLanguage } = get();
-    const result = await apiOcrImage(imageUri, targetLanguage || undefined);
+    // Gửi kèm ngôn ngữ nguồn người dùng đã chọn và ngữ cảnh (giọng văn/ghi chú)
+    // để bản dịch trên ảnh khớp với bản dịch cuối ở màn Dịch.
+    const { targetLanguage, inputLanguage, tones, contextNote } = get();
+    const { context, contextPreset } = buildContext(tones, contextNote);
+    const result = await apiOcrImage(
+      imageUri,
+      targetLanguage || undefined,
+      contextPreset,
+      context || undefined,
+      inputLanguage,
+    );
     return {
       text: (result.extracted_text ?? '').trim(),
       boxes: Array.isArray(result.boxes) ? result.boxes : [],
