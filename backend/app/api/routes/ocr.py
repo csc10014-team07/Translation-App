@@ -164,11 +164,11 @@ async def ocr_image(
                 if len(line_texts) == 1 and not translated_lines[0]:
                     translated_lines = [translated_text]
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Stage 2 translation failed: %s", exc)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Translation service unavailable: {exc}",
-            ) from exc
+            # Keep the OCR result: translation is best-effort here, so a
+            # translation outage must not discard recognized text and boxes.
+            logger.warning(
+                "Stage 2 translation failed; returning OCR text only: %s", exc
+            )
 
     lines = [
         OCRLine(
@@ -189,7 +189,7 @@ async def ocr_image(
     if detected_lang.lower() == "vi":
         vietnamese_text = extracted_text
     elif resolved_target.lower() == "vi":
-        vietnamese_text = translated_text
+        vietnamese_text = translated_text or extracted_text
     else:
         vietnamese_text = extracted_text or translated_text
 
