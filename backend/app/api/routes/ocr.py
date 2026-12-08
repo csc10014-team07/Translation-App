@@ -15,6 +15,7 @@ from app.core.vram_monitor import vram_tracker
 from app.models.manager import ModelManager
 from app.models.ocr_adapter import build_text_boxes
 from app.schemas.ocr import OCRLine, OCRResponse
+from app.utils.load_image import load_oriented_image
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ocr", tags=["OCR"])
@@ -74,12 +75,11 @@ async def ocr_image(
             detail="Image file is empty or too small.",
         )
 
-    # ── 3. Validate image integrity ────────────────────────────────────────
+    # ── 3. Validate image integrity and apply EXIF rotation ───────────────
     try:
         with Image.open(io.BytesIO(image_bytes)) as pil_img:
             pil_img.verify()
-        with Image.open(io.BytesIO(image_bytes)) as pil_img:
-            image_width, image_height = pil_img.size
+        image_bytes, image_width, image_height = load_oriented_image(image_bytes)
     except Exception as exc:
         logger.warning("Invalid or corrupted image uploaded: %s", exc)
         raise HTTPException(

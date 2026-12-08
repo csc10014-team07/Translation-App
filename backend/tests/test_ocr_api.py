@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 from unittest.mock import patch
 
+from app.api.deps import dep_model_manager
 from app.main import app
 from PIL import Image, ImageDraw
 from starlette.testclient import TestClient
@@ -111,3 +112,56 @@ def test_ocr_corrupted_image():
     files = {"image": ("corrupted.png", b"not an actual image content", "image/png")}
     resp = client.post("/api/ocr", files=files)
     assert resp.status_code == 422
+
+
+def test_ocr_applies_exif_rotation_before_recognition():
+    """OCR must receive the photo in the same orientation the phone displays it."""
+    image = Image.new("RGB", (40, 20), color=(200, 30, 30))
+    exif = image.getexif()
+    exif[0x0112] = 6  # rotate 90° clockwise before display
+    buf = io.BytesIO()
+    image.save(buf, format="JPEG", exif=exif)
+
+    seen_sizes: list[tuple[int, int]] = []
+
+    class _FakeOcr:
+        def extract_text_regions(self, image_bytes: bytes):
+            with Image.open(io.BytesIO(image_bytes)) as received:
+                seen_sizes.append(received.size)
+            return "Hello", "en", [
+                {
+                    "text": "Hello",
+                    "points": [[0, 0], [10, 0], [10, 10], [0, 10]],
+                    "left": 0.0,
+                    "top": 0.0,
+                    "right": 10.0,
+                    "bottom": 10.0,
+                }
+            ]
+
+    class _FakeTranslation:
+        def translate_lines(self, lines, **kwargs):
+            return [f"translated:{line}" for line in lines]
+
+        def translate(self, **kwargs):
+            return "translated"
+
+    class _FakeManager:
+        async def get_ocr(self):
+            return _FakeOcr()
+
+        async def get_translation(self):
+            return _FakeTranslation()
+
+    app.dependency_overrides[dep_model_manager] = lambda: _FakeManager()
+    try:
+        files = {"image": ("rotated.jpg", buf.getvalue(), "image/jpeg")}
+        resp = client.post("/api/ocr", files=files)
+    finally:
+        app.dependency_overrides.pop(dep_model_manager, None)
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert seen_sizes == [(20, 40)]
+    assert body["image_width"] == 20
+    assert body["image_height"] == 40
