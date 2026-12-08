@@ -178,14 +178,32 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   },
 
   processImage: async (imageUri: string) => {
-    const { targetLanguage, context, inputLanguage } = get();
-    set({ isOcrProcessing: true, error: null });
+    const {
+      targetLanguage,
+      inputLanguage,
+      tones,
+      contextNote,
+      context: legacyContext,
+    } = get();
+    const { context, contextPreset } = buildContext(tones, contextNote);
+    const customContext = [context, legacyContext]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(' ');
+    set({
+      isOcrProcessing: true,
+      error: null,
+      // Ảnh mới không được hiển thị bản dịch/âm thanh của ảnh trước.
+      translatedText: '',
+      translatedLanguage: '',
+      synthesizedAudioUri: null,
+    });
     try {
       const result = await apiOcrImage(
         imageUri,
         targetLanguage || undefined,
-        undefined,
-        context || undefined,
+        contextPreset,
+        customContext || undefined,
         inputLanguage,
       );
       if (
@@ -196,9 +214,8 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       }
       set((state) => ({
         vietnameseText: result.vietnamese_text,
-        translatedText: result.translated_text || state.translatedText,
-        translatedLanguage:
-          result.target_language || state.translatedLanguage,
+        translatedText: result.translated_text ?? '',
+        translatedLanguage: result.target_language ?? '',
         // KHÔNG đổi ngôn ngữ nguồn theo `detected_language` (backend dễ nhầm,
         // và người dùng đã chọn nguồn). Giữ nguyên `inputLanguage`.
         inputLanguage: state.inputLanguage,
