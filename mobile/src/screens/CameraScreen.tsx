@@ -41,6 +41,8 @@ function ocrErrorMessage(error: unknown): string {
   const status = getHttpStatus(error);
   if (status === 413) return strings.camera.imageTooLarge;
   if (status === 415) return strings.camera.unsupportedFormat;
+  if (status === 422) return strings.camera.imageInvalid;
+  if (status === 500) return strings.camera.serverError;
   if (status === 502 || status === 503) return strings.camera.serverBusy;
   return strings.camera.failHint;
 }
