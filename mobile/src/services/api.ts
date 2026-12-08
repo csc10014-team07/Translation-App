@@ -32,13 +32,35 @@ export interface ASRResponse {
   language_detected: string;
 }
 
+export interface OCRBox {
+  points: number[][];
+  rect: number[][];
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface OCRLine {
+  text: string;
+  translated_text: string;
+  points: number[][];
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export interface OCRResponse {
   vietnamese_text: string;
   extracted_text?: string;
   detected_language?: string;
   target_language?: string;
   translated_text?: string;
-  boxes?: unknown[];
+  boxes?: OCRBox[];
+  lines?: OCRLine[];
+  image_width?: number;
+  image_height?: number;
   elapsed_ms?: number;
 }
 
@@ -115,6 +137,22 @@ function appendFileToForm(
   } as unknown as Blob);
 }
 
+/**
+ * Return the HTTP status of an axios error when the request reached the
+ * server. Network failures and timeouts return `undefined`.
+ */
+export function getHttpStatus(error: unknown): number | undefined {
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'isAxiosError' in error
+  ) {
+    const response = (error as { response?: { status?: number } }).response;
+    return response?.status;
+  }
+  return undefined;
+}
+
 // ──────────────────────────────────────────────
 // API functions
 // ──────────────────────────────────────────────
@@ -139,13 +177,19 @@ export async function transcribeAudio(
 }
 
 /**
- * POST /api/ocr — send an image file and get back Vietnamese text.
+ * POST /api/ocr — send an image file and get back recognized text regions
+ * with their translations.
+ *
+ * `sourceLanguage` must be the user's selected source language: the backend
+ * falls back to its heuristic `detect_language`, which misreads unaccented
+ * Vietnamese as English (and kanji-only Japanese as Chinese).
  */
 export async function ocrImage(
   imageUri: string,
   targetLanguage?: string,
   contextPreset?: string,
   customContext?: string,
+  sourceLanguage?: string,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const fileName = imageUri.split('/').pop() ?? 'image.jpg';
@@ -153,6 +197,7 @@ export async function ocrImage(
   const mimeType = ext === 'png' ? 'image/png' : 'image/jpeg';
   appendFileToForm(form, 'image', imageUri, mimeType, fileName);
 
+  if (sourceLanguage) form.append('source_language', sourceLanguage);
   if (targetLanguage) form.append('target_language', targetLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);

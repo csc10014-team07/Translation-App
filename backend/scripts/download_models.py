@@ -6,6 +6,7 @@ Downloads the required model weights into local storage / cache:
 1. PhoASR-whisper-small -> models/phoasr
 2. TranslateGemma 4B GGUF (Q5_K_M) -> models/gemma/translategemma-4b-it.Q5_K_M.gguf
 3. Pocket TTS (multi-language checkpoints) -> Hugging Face cache (~/.cache/huggingface/hub/)
+4. RapidOCR PP-OCRv6 small (ONNX) -> models/rapidocr
 """
 import argparse
 import shutil
@@ -39,7 +40,7 @@ def download_phoasr(target_dir: Path) -> None:
     """Download the PhoASR Whisper model snapshot into ``target_dir``."""
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n[1/3] Downloading PhoASR ({PHOASR_MODEL_ID}) to {target_dir}...")
+    print(f"\n[1/4] Downloading PhoASR ({PHOASR_MODEL_ID}) to {target_dir}...")
     try:
         snapshot_download(
             repo_id=PHOASR_MODEL_ID,
@@ -62,7 +63,7 @@ def download_gemma_gguf(target_file: Path) -> None:
     target_dir = target_file.parent
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n[2/3] Downloading TranslateGemma 4B GGUF ({filename}) from {repo_id}...")
+    print(f"\n[2/4] Downloading TranslateGemma 4B GGUF ({filename}) from {repo_id}...")
     if target_file.exists() and target_file.stat().st_size > 1024 * 1024 * 100:
         print(f"File already exists: {target_file} ({target_file.stat().st_size / (1024*1024):.1f} MB)")
         return
@@ -88,7 +89,7 @@ def download_gemma_gguf(target_file: Path) -> None:
 
 def download_pocket_tts(languages: list[str]) -> None:
     """Pre-download Pocket TTS model checkpoints into local cache for specified languages."""
-    print(f"\n[3/3] Pre-downloading Pocket TTS models for languages: {', '.join(languages)}...")
+    print(f"\n[3/4] Pre-downloading Pocket TTS models for languages: {', '.join(languages)}...")
     try:
         from pocket_tts import TTSModel
     except ImportError:
@@ -115,6 +116,48 @@ def download_pocket_tts(languages: list[str]) -> None:
     print("Pocket TTS pre-download complete.")
 
 
+def download_rapidocr(target_dir: Path) -> None:
+    """Pre-download the RapidOCR PP-OCRv6 small ONNX models."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    print(f"\n[4/4] Downloading RapidOCR PP-OCRv6 small models to {target_dir}...")
+    try:
+        from rapidocr.inference_engine.base import FileInfo
+        from rapidocr.utils.download_models import download_task
+        from rapidocr.utils.typings import EngineType, ModelType, OCRVersion, TaskType
+    except ImportError:
+        print(
+            "WARNING: rapidocr is not installed. Run "
+            "`pip install -r backend/requirements.txt` before downloading OCR models."
+        )
+        return
+
+    tasks = (
+        (TaskType.DET, OCRVersion.PPOCRV6, ModelType.SMALL),
+        (TaskType.CLS, OCRVersion.PPOCRV4, ModelType.MOBILE),
+        (TaskType.REC, OCRVersion.PPOCRV6, ModelType.SMALL),
+    )
+    try:
+        for task_type, ocr_version, model_type in tasks:
+            download_task(
+                target_dir,
+                FileInfo(
+                    engine_type=EngineType.ONNXRUNTIME,
+                    ocr_version=ocr_version,
+                    task_type=task_type,
+                    lang_type="ch",
+                    model_type=model_type,
+                ),
+            )
+        print(f"RapidOCR models ready at: {target_dir}")
+    except Exception as exc:
+        print(
+            f"Failed to download RapidOCR models: {exc}\n"
+            "If the server is offline, copy PP-OCRv6_det_small.onnx, "
+            "PP-OCRv6_rec_small.onnx and ch_ppocr_mobile_v2.0_cls_mobile.onnx "
+            f"into: {target_dir}"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download AI models for Translation App")
     parser.add_argument(
@@ -139,6 +182,11 @@ def main() -> None:
         help="Skip pre-downloading Pocket TTS models",
     )
     parser.add_argument(
+        "--skip-ocr",
+        action="store_true",
+        help="Skip downloading RapidOCR PP-OCRv6 models",
+    )
+    parser.add_argument(
         "--tts-languages",
         nargs="+",
         default=["english"],
@@ -155,6 +203,7 @@ def main() -> None:
 
     gemma_file = base_dir / "gemma" / "translategemma-4b-it.Q5_K_M.gguf"
     phoasr_dir = base_dir / "phoasr"
+    rapidocr_dir = base_dir / "rapidocr"
 
     if not args.skip_phoasr:
         download_phoasr(phoasr_dir)
@@ -168,6 +217,9 @@ def main() -> None:
         if any(item.lower() == "all" for item in tts_langs):
             tts_langs = POCKET_TTS_SUPPORTED_LANGUAGES
         download_pocket_tts(tts_langs)
+
+    if not args.skip_ocr:
+        download_rapidocr(rapidocr_dir)
 
     print("\n[Done] All requested models downloaded or configured successfully.")
 

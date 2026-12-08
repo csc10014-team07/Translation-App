@@ -100,6 +100,16 @@ export interface CameraColors {
   buttonSurface: string;
   /** Màu chữ/icon của nút outline trên nền camera tối. */
   buttonText: string;
+  /** Viền các ô chữ OCR nhận dạng được trên ảnh đã chụp. */
+  ocrBoxBorder: string;
+  /** Màu tô mờ bên trong các ô chữ OCR (làm nổi vùng chữ). */
+  ocrBoxFill: string;
+  /** Nền ô bản dịch phủ lên ảnh (kiểu Google Lens). */
+  translationBg: string;
+  /** Màu chữ bản dịch phủ lên ảnh. */
+  translationText: string;
+  /** Viền ô bản dịch phủ lên ảnh. */
+  translationBorder: string;
 }
 
 export const cameraColors: CameraColors = {
@@ -117,4 +127,9 @@ export const cameraColors: CameraColors = {
   imageOverlay: 'rgba(0, 0, 0, 0.4)',
   buttonSurface: '#FFFFFF',
   buttonText: '#111827',
+  ocrBoxBorder: '#4ADE80',
+  ocrBoxFill: 'rgba(74, 222, 128, 0.28)',
+  translationBg: 'rgba(255, 255, 255, 0.94)',
+  translationText: '#0F1A22',
+  translationBorder: 'rgba(74, 222, 128, 0.95)',
 };

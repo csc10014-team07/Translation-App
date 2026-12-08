@@ -6,6 +6,7 @@ import {
   synthesizeSpeech as apiSynthesizeSpeech,
   saveBase64Audio,
 } from '../services/api';
+import type { OCRBox, OCRLine } from '../services/api';
 import { StreamClient } from '../services/stream';
 import {
   startLiveAudioCapture,
@@ -74,7 +75,13 @@ export interface TranslationState {
   setTargetLanguage: (lang: string) => void;
   transcribeAudio: (audioUri: string) => Promise<void>;
   processImage: (imageUri: string) => Promise<void>;
-  runOcrOnly: (imageUri: string) => Promise<string>;
+  runOcrOnly: (imageUri: string) => Promise<{
+    text: string;
+    boxes: OCRBox[];
+    lines: OCRLine[];
+    imageWidth: number;
+    imageHeight: number;
+  }>;
   translate: () => Promise<void>;
   setReferenceAudio: (uri: string | null) => void;
   synthesize: () => Promise<void>;
@@ -171,14 +178,33 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   },
 
   processImage: async (imageUri: string) => {
-    const { targetLanguage, context } = get();
-    set({ isOcrProcessing: true, error: null });
+    const {
+      targetLanguage,
+      inputLanguage,
+      tones,
+      contextNote,
+      context: legacyContext,
+    } = get();
+    const { context, contextPreset } = buildContext(tones, contextNote);
+    const customContext = [context, legacyContext]
+      .map((part) => part.trim())
+      .filter(Boolean)
+      .join(' ');
+    set({
+      isOcrProcessing: true,
+      error: null,
+      // Ảnh mới không được hiển thị bản dịch/âm thanh của ảnh trước.
+      translatedText: '',
+      translatedLanguage: '',
+      synthesizedAudioUri: null,
+    });
     try {
       const result = await apiOcrImage(
         imageUri,
         targetLanguage || undefined,
-        undefined,
-        context || undefined,
+        contextPreset,
+        customContext || undefined,
+        inputLanguage,
       );
       if (
         result.detected_language &&
@@ -188,9 +214,8 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       }
       set((state) => ({
         vietnameseText: result.vietnamese_text,
-        translatedText: result.translated_text || state.translatedText,
-        translatedLanguage:
-          result.target_language || state.translatedLanguage,
+        translatedText: result.translated_text ?? '',
+        translatedLanguage: result.target_language ?? '',
         // KHÔNG đổi ngôn ngữ nguồn theo `detected_language` (backend dễ nhầm,
         // và người dùng đã chọn nguồn). Giữ nguyên `inputLanguage`.
         inputLanguage: state.inputLanguage,
@@ -202,11 +227,33 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  runOcrOnly: async (imageUri: string): Promise<string> => {
-    // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
-    const { targetLanguage } = get();
-    const result = await apiOcrImage(imageUri, targetLanguage || undefined);
-    return (result.extracted_text ?? '').trim();
+  runOcrOnly: async (imageUri: string): Promise<{
+    text: string;
+    boxes: OCRBox[];
+    lines: OCRLine[];
+    imageWidth: number;
+    imageHeight: number;
+  }> => {
+    // Extract text and box coordinates only. Do not write to the store; the
+    // camera shows detected regions first and sends text to translate on confirm.
+    // Gửi kèm ngôn ngữ nguồn người dùng đã chọn và ngữ cảnh (giọng văn/ghi chú)
+    // để bản dịch trên ảnh khớp với bản dịch cuối ở màn Dịch.
+    const { targetLanguage, inputLanguage, tones, contextNote } = get();
+    const { context, contextPreset } = buildContext(tones, contextNote);
+    const result = await apiOcrImage(
+      imageUri,
+      targetLanguage || undefined,
+      contextPreset,
+      context || undefined,
+      inputLanguage,
+    );
+    return {
+      text: (result.extracted_text ?? '').trim(),
+      boxes: Array.isArray(result.boxes) ? result.boxes : [],
+      lines: Array.isArray(result.lines) ? result.lines : [],
+      imageWidth: result.image_width ?? 0,
+      imageHeight: result.image_height ?? 0,
+    };
   },
 
   translate: async () => {
