@@ -125,3 +125,26 @@ VietOCR chạy CPU, **0 MB VRAM**. Chi phí thời gian chủ yếu vẫn là de
 `Quán cà p phê s sữa đá`), sau khi gộp còn 1 box và đọc đúng
 `Quán cà phê sữa đá`.
 
+## Nhánh ngôn ngữ khác (PP-OCRv6 rec) — không đổi
+
+Đo cùng cách, mỗi ngôn ngữ 5 câu, hai kích thước ảnh, `language_hint` đúng ngôn ngữ.
+Nhánh này vẫn gọi **một** lần PP-OCRv6 det + cls + rec như trước, không chạy VietOCR.
+
+| Ngôn ngữ | Ảnh thật 1800×1200 | Ảnh nhỏ 500×110 |
+| :--- | ---: | ---: |
+| en | 5/5 khớp | 5/5 khớp |
+| zh | 5/5 khớp | 5/5 khớp |
+| ja | 5/5 khớp | 5/5 khớp |
+| ko | **0/5** | **0/5** |
+
+- Tiếng Hàn **không** được hỗ trợ bởi recognizer này: `커피 우유` → rỗng,
+  `금연` → `石号`, `영업시간 8:00 - 22:00` → `01 0 00 2:00`. Nguyên nhân là bộ ký
+  tự của model không có Hangul, không liên quan tới thay đổi VietOCR: chạy đúng
+  các ảnh đó trên commit `2e78fa1` (trước thay đổi) cho ra **cùng một chuỗi**.
+- Dòng tiếng Nhật **không có kana** bị `detect_language` xếp là `zh`
+  (ví dụ `禁煙` → `zh`). Không ảnh hưởng app vì app gửi `source_language`; chỉ ảnh
+  hưởng khi gọi API mà bỏ trống ngôn ngữ nguồn.
+- `merge_same_line_boxes` **chỉ** áp dụng cho tiếng Việt. Trong phép đo này ảnh
+  nhỏ 500×110 của en/zh/ja vẫn cho đúng 1 box/dòng nên không thấy chữ bị lặp,
+  nhưng nhánh này không có bảo vệ đó.
+
