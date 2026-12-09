@@ -154,8 +154,8 @@ def split_block_translation(
     Clients that render per-line chips still need a non-empty translation for
     every line of a merged block. Each line receives the share of the sentence
     that matches its share of the source characters, cut on word boundaries.
-    Every line gets at least one word, so a short first line never ends up with
-    an empty chip.
+    Each line keeps at least one word, so a short line never ends up with an
+    empty chip even when the line above it is long.
     """
     pieces = [str(text).strip() for text in line_texts]
     if len(pieces) <= 1:
@@ -170,6 +170,7 @@ def split_block_translation(
     result: list[str] = []
     word_index = 0
     consumed_source = 0
+    consumed_translation = 0
     for position, piece in enumerate(pieces):
         consumed_source += len(piece)
         is_last = position == len(pieces) - 1
@@ -178,15 +179,16 @@ def split_block_translation(
             if is_last
             else total_translation * consumed_source / total_source
         )
+        # Never eat the words the remaining lines still need.
+        limit = len(words) - (len(pieces) - position - 1)
         picked: list[str] = []
-        length = 0
-        while word_index < len(words):
+        while word_index < limit:
             word = words[word_index]
-            added = len(word) + (1 if picked else 0)
-            if picked and not is_last and length + added > target_chars:
+            added = len(word) + (1 if consumed_translation else 0)
+            if picked and consumed_translation + added > target_chars:
                 break
             picked.append(word)
-            length += added
+            consumed_translation += added
             word_index += 1
         result.append(" ".join(picked))
     return result

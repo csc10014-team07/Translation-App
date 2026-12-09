@@ -111,5 +111,26 @@ def test_split_block_translation_single_line_returns_full_sentence():
     assert split_block_translation("Xin chào", []) == []
 
 
+def test_split_block_translation_fills_every_line_of_a_four_line_block():
+    translation = (
+        "Today the weather is beautiful, let us walk in the park. "
+        "The listed price already includes value added tax."
+    )
+
+    pieces = split_block_translation(
+        translation,
+        [
+            "Hôm nay trời đẹp; chúng ta đi",
+            "dạo công viên nhé. Giá niêm",
+            "yết đã bao gồm thuế giá trị",
+            "gia tăng.",
+        ],
+    )
+
+    assert len(pieces) == 4
+    assert all(piece for piece in pieces)
+    assert " ".join(pieces).split() == translation.split()
+
+
 def test_split_block_translation_handles_empty_translation():
     assert split_block_translation("", ["dòng một", "dòng hai"]) == ["", ""]
