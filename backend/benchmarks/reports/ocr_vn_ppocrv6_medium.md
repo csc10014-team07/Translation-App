@@ -120,31 +120,35 @@ VietOCR chạy CPU, **0 MB VRAM**. Chi phí thời gian chủ yếu vẫn là de
 ### Box chồng lấn ở ảnh nhỏ
 
 Ảnh có cạnh ngắn < 736 px bị detector phóng to và tách dòng, nên
-`merge_same_line_boxes` gộp các box cùng dòng mà chồng nhau theo trục x trước khi
-đọc. Kiểm chứng thật: ảnh 420×90 cho 3 box chồng lấn (đọc riêng sẽ ra
+`merge_same_line_boxes` (trong `backend/app/models/ocr_boxes.py`) gộp các box
+cùng dòng mà chồng nhau theo trục x trước khi đọc, cho **mọi** ngôn ngữ.
+Kiểm chứng thật với tiếng Việt: ảnh 420×90 cho 3 box chồng lấn (đọc riêng sẽ ra
 `Quán cà p phê s sữa đá`), sau khi gộp còn 1 box và đọc đúng
 `Quán cà phê sữa đá`.
 
-## Nhánh ngôn ngữ khác (PP-OCRv6 rec) — không đổi
+## Nhánh ngôn ngữ khác (PP-OCRv6 rec)
 
-Đo cùng cách, mỗi ngôn ngữ 5 câu, hai kích thước ảnh, `language_hint` đúng ngôn ngữ.
+Đo cùng cách, mỗi ngôn ngữ 5 câu, ba kích thước ảnh, `language_hint` đúng ngôn ngữ.
 Nhánh này vẫn gọi **một** lần PP-OCRv6 det + cls + rec như trước, không chạy VietOCR.
+Với box bị tách dòng, nhánh này đọc lại vùng đã gộp bằng chính
+`crop_text_regions` + `recognize_txt` của engine (không chạy lại detector).
 
-| Ngôn ngữ | Ảnh thật 1800×1200 | Ảnh nhỏ 500×110 |
-| :--- | ---: | ---: |
-| en | 5/5 khớp | 5/5 khớp |
-| zh | 5/5 khớp | 5/5 khớp |
-| ja | 5/5 khớp | 5/5 khớp |
-| ko | **0/5** | **0/5** |
+| Ngôn ngữ | 1800×1200 | 500×110 | 420×90 |
+| :--- | ---: | ---: | ---: |
+| en | 5/5 khớp | 5/5 khớp | 5/5 khớp |
+| zh | 5/5 khớp | 5/5 khớp | 5/5 khớp |
+| ja | 5/5 khớp | 5/5 khớp | 5/5 khớp |
+| ko | **0/5** | **0/5** | **0/5** |
 
+- Ở 420×90 (cỡ detector chắc chắn tách dòng), sau khi gộp cả 15 ảnh en/zh/ja đều
+  còn **đúng 1 box/dòng** và khớp tuyệt đối; trước khi dùng chung, nhánh này đọc
+  riêng từng mảnh và lặp chữ hoặc cắt số (`8:00 - 2` + `22:00`).
 - Tiếng Hàn **không** được hỗ trợ bởi recognizer này: `커피 우유` → rỗng,
   `금연` → `石号`, `영업시간 8:00 - 22:00` → `01 0 00 2:00`. Nguyên nhân là bộ ký
   tự của model không có Hangul, không liên quan tới thay đổi VietOCR: chạy đúng
   các ảnh đó trên commit `2e78fa1` (trước thay đổi) cho ra **cùng một chuỗi**.
+  Gộp box không sửa được vì lỗi nằm ở bộ ký tự, không ở hình học.
 - Dòng tiếng Nhật **không có kana** bị `detect_language` xếp là `zh`
   (ví dụ `禁煙` → `zh`). Không ảnh hưởng app vì app gửi `source_language`; chỉ ảnh
   hưởng khi gọi API mà bỏ trống ngôn ngữ nguồn.
-- `merge_same_line_boxes` **chỉ** áp dụng cho tiếng Việt. Trong phép đo này ảnh
-  nhỏ 500×110 của en/zh/ja vẫn cho đúng 1 box/dòng nên không thấy chữ bị lặp,
-  nhưng nhánh này không có bảo vệ đó.
 

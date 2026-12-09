@@ -13,6 +13,11 @@ the PP-OCRv6 boxes are read by VietOCR's ``vgg_transformer`` instead, whose
 dictionary covers all 67 letters. Every other language keeps PP-OCRv6
 recognition, which reads Latin, Chinese and Japanese with one model.
 
+Detection boxes that the detector split across one line are merged before
+reading, for every language: on small images the detector upscales and returns
+overlapping chunks, which otherwise repeat words or cut numbers in half. See
+``app/models/ocr_boxes.py``.
+
 VietOCR is optional: when the package or its weights are missing, the adapter
 logs once and keeps PP-OCRv6 text for Vietnamese too. ``TranslationAdapter.
 restore_vietnamese_diacritics`` then repairs the spelling from context before
@@ -31,6 +36,11 @@ from pathlib import Path
 from typing import Any
 
 from app.core.config import settings
+from app.models.ocr_boxes import (
+    group_same_line_boxes,
+    merge_same_line_boxes,
+    union_quad,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -379,6 +389,8 @@ class OCRAdapter:
                     image_input, raw_boxes
                 )
         else:
+            # Every language gets the same repair for lines the detector split.
+            raw_boxes, texts = self._merge_split_lines(image_input, raw_boxes, texts)
             language = ""
 
         texts = [normalize_ocr_text(text) for text in texts]
@@ -404,8 +416,6 @@ class OCRAdapter:
         self, image_input: bytes | str | Path, raw_boxes: list[Any]
     ) -> tuple[list[Any], list[str] | None]:
         """Read every detected line with VietOCR, merging split line boxes."""
-        from app.models.vietnamese_ocr_adapter import merge_same_line_boxes
-
         recognizer = self._vietnamese_recognizer
         if recognizer is None:
             return raw_boxes, None
@@ -415,6 +425,65 @@ class OCRAdapter:
             self._vietnamese_disabled = True
             return raw_boxes, None
         return merged_boxes, texts
+
+    def _merge_split_lines(
+        self, image_input: bytes | str | Path, raw_boxes: list[Any], texts: list[str]
+    ) -> tuple[list[Any], list[str]]:
+        """Merge boxes the detector split and re-read each merged line once.
+
+        PP-OCRv6 reads every detected box on its own, so a line split into
+        overlapping chunks repeats the shared words ("No smoking i" + "inside
+        the") or cuts a number in half ("8:00 - 2" + "22:00"). The merged crop is
+        read back through the engine's own crop/recognize steps, so the
+        preprocessing matches a normal run. Any failure keeps the original
+        boxes and text rather than losing the line.
+        """
+        groups = group_same_line_boxes(raw_boxes)
+        # A box that cannot be parsed is dropped from every group; leave the
+        # output untouched rather than silently losing that line.
+        if sum(len(group) for group in groups) != len(raw_boxes):
+            return raw_boxes, texts
+        split = [group for group in groups if len(group) > 1]
+        if not split or self._legacy_engine or self._engine is None:
+            return raw_boxes, texts
+
+        quads = [union_quad(raw_boxes, group) for group in split]
+        if any(quad is None for quad in quads):
+            return raw_boxes, texts
+
+        try:
+            import numpy as np
+
+            engine = self._engine
+            crops = engine.crop_text_regions(
+                engine.load_img(image_input), np.array(quads, dtype=np.float32)
+            )
+            if getattr(engine, "use_cls", False):
+                crops, _ = engine.cls_and_rotate(crops)
+            reread = list(engine.recognize_txt(crops).txts or [])
+        except Exception as exc:  # noqa: BLE001 - the raw detections are still usable
+            logger.warning("Could not re-read merged OCR lines: %s", exc)
+            return raw_boxes, texts
+
+        if len(reread) != len(split):
+            logger.warning(
+                "Merged OCR re-read returned %d lines for %d crops", len(reread), len(split)
+            )
+            return raw_boxes, texts
+
+        merged_boxes: list[Any] = []
+        merged_texts: list[str] = []
+        split_index = 0
+        for group in groups:
+            if len(group) == 1:
+                index = group[0]
+                merged_boxes.append(raw_boxes[index])
+                merged_texts.append(texts[index] if index < len(texts) else "")
+                continue
+            merged_boxes.append(quads[split_index])
+            merged_texts.append(reread[split_index])
+            split_index += 1
+        return merged_boxes, merged_texts
 
     def extract_text(
         self, image_input: bytes | str | Path

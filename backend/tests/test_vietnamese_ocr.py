@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 from app.models.ocr_adapter import OCRAdapter
-from app.models.vietnamese_ocr_adapter import _crop_quad, merge_same_line_boxes
+from app.models.ocr_boxes import crop_quad, merge_same_line_boxes
 from PIL import Image, ImageDraw, ImageFont
 
 
@@ -72,6 +72,31 @@ def _adapter(engine: FakeEngine, recognizer: FakeVietnameseRecognizer) -> OCRAda
     return adapter
 
 
+class ReReadEngine(FakeEngine):
+    """FakeEngine that can crop and read regions again, like RapidOCR can."""
+
+    use_cls = False
+
+    def __init__(
+        self, boxes: list[Any], texts: list[str], reread: list[str] | str | None
+    ) -> None:
+        super().__init__(boxes, texts)
+        self.reread = reread
+        self.crop_boxes: Any = None
+
+    def load_img(self, image_input: Any) -> str:
+        return "image"
+
+    def crop_text_regions(self, image: Any, det_boxes: Any) -> list[str]:
+        self.crop_boxes = np.asarray(det_boxes)
+        if self.reread == "raise":
+            raise RuntimeError("crop failed")
+        return ["crop"] * len(det_boxes)
+
+    def recognize_txt(self, crops: list[str]) -> FakeResult:
+        return FakeResult([], list(self.reread or []))
+
+
 # ── box merging ────────────────────────────────────────────────────────────
 
 
@@ -110,7 +135,7 @@ def test_merge_is_noop_for_a_single_box():
 def test_crop_quad_returns_the_detected_shape():
     pixels = np.full((100, 100, 3), 255, dtype=np.uint8)
 
-    crop = _crop_quad(pixels, _box(20, 20, 80, 50))
+    crop = crop_quad(pixels, _box(20, 20, 80, 50))
 
     assert crop is not None
     height, width = crop.shape[:2]
@@ -170,6 +195,41 @@ def test_no_hint_keeps_ppocrv6_recognition():
 
     assert text == "Hello world"
     assert recognizer.seen_boxes is None
+
+
+def test_other_languages_re_read_lines_the_detector_split():
+    # Real PP-OCRv6 medium output for one small English line: three chunks.
+    raw = [
+        _box(14, 14, 197, 75),
+        _box(170, 14, 275, 75),
+        _box(245, 15, 396, 70),
+    ]
+    engine = ReReadEngine(
+        raw,
+        ["No smoking i", "inside the", "building"],
+        reread=["No smoking inside the building"],
+    )
+    recognizer = FakeVietnameseRecognizer(["không dùng"])
+    adapter = _adapter(engine, recognizer)
+
+    text, _language, regions = adapter.extract_text_regions(_png(), language_hint="en")
+
+    assert text == "No smoking inside the building"
+    assert len(regions) == 1
+    # One crop covering every chunk, not one crop per chunk.
+    assert engine.crop_boxes.shape == (1, 4, 2)
+    assert recognizer.seen_boxes is None
+
+
+def test_merged_line_re_read_failure_keeps_the_raw_text():
+    raw = [_box(14, 14, 197, 75), _box(170, 14, 275, 75)]
+    engine = ReReadEngine(raw, ["Coffee with milk", "8:00"], reread="raise")
+    adapter = _adapter(engine, FakeVietnameseRecognizer(["không dùng"]))
+
+    text, _language, regions = adapter.extract_text_regions(_png(), language_hint="en")
+
+    assert text == "Coffee with milk 8:00"
+    assert len(regions) == 2
 
 
 # ── fallbacks ──────────────────────────────────────────────────────────────
