@@ -58,6 +58,38 @@ def test_restore_only_rejects_translations_and_rewrites(ocr_line, candidate):
     assert TranslationAdapter._is_restore_only(ocr_line, candidate) is False
 
 
+@pytest.mark.parametrize(
+    ("ocr_line", "restored"),
+    [
+        ("Quán cà phê s sũa đá", "Quán cà phê sữa đá"),
+        ("Trưng đi hc Bách k khoa Hà Ni", "Trường đại học Bách khoa Hà Nội"),
+        ("Ph bò tái r nm gu", "Phở bò tái nạm gầu"),
+        ("Khuyn mãi gim giá 20%", "Khuyến mãi giảm giá 20%"),
+        ("Bánh n mì thit nưng", "Bánh mì thịt nướng"),
+        ("Đưòng Nguyn Huê, Qun", "Đường Nguyễn Huệ, Quận 1"),
+        ("Ting Vit có du", "Tiếng Việt có dấu"),
+        ("Không hút thuc lá", "Không hút thuốc lá"),
+        ("Đưng Nguyn Hu, Q Qun 1", "Đường Nguyễn Huệ, Quận 1"),
+        ("Ph bò tái nm 1 gu", "Phở bò tái nạm gầu"),
+    ],
+)
+def test_restore_only_accepts_real_ppocrv6_output(ocr_line, restored):
+    """Lines captured from the real PP-OCRv6 medium model, not hand-written."""
+    assert TranslationAdapter._is_restore_only(ocr_line, restored) is True
+
+
+@pytest.mark.parametrize(
+    ("ocr_line", "restored"),
+    [
+        ("M a 8:00 -22:00", "Mở cửa 8:00 - 22:00"),
+        ("M ca 8:00 22:00", "Mở cửa 8:00 - 22:00"),
+    ],
+)
+def test_restore_only_rejects_lines_the_reader_destroyed(ocr_line, restored):
+    """Two vowels collapsed into one letter: too little is left to trust a fix."""
+    assert TranslationAdapter._is_restore_only(ocr_line, restored) is False
+
+
 def test_restore_replaces_lines_with_restored_spelling():
     adapter = _StubAdapter("[1] sữa người đường\n[2] Giá 35.000 VND")
 
