@@ -14,7 +14,8 @@ from app.api.deps import dep_model_manager
 from app.core.vram_monitor import vram_tracker
 from app.models.manager import ModelManager
 from app.models.ocr_adapter import build_text_boxes
-from app.schemas.ocr import OCRLine, OCRResponse
+from app.models.ocr_blocks import group_regions_into_blocks, split_block_translation
+from app.schemas.ocr import OCRBlock, OCRLine, OCRResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ocr", tags=["OCR"])
@@ -93,8 +94,11 @@ async def ocr_image(
         ocr = await manager.get_ocr()
         extract_regions = getattr(ocr, "extract_text_regions", None)
         if extract_regions is not None:
+            # The hint selects the recognizer: the Vietnamese model covers
+            # tone marks, the RapidOCR dictionary does not.
             extracted_text, detected_lang, regions = await asyncio.get_event_loop().run_in_executor(
-                None, extract_regions, image_bytes
+                None,
+                lambda: extract_regions(image_bytes, language_hint=source_language),
             )
             text_boxes = [{k: v for k, v in region.items() if k != "text"} for region in regions]
         else:
@@ -131,24 +135,25 @@ async def ocr_image(
     translated_text = ""
     line_texts = [region.get("text", "").strip() for region in regions]
     translated_lines: list[str] = [""] * len(line_texts)
+    # Group wrapped lines into paragraphs first: translating line by line splits
+    # a sentence that runs over two lines into two unrelated fragments.
+    blocks = group_regions_into_blocks(regions)
+    block_texts = [block["text"] for block in blocks]
     if extracted_text.strip():
         try:
             translation = await manager.get_translation()
             translate_lines_fn = getattr(translation, "translate_lines", None)
-            if translate_lines_fn is not None and any(line_texts):
-                translated_lines = await asyncio.get_event_loop().run_in_executor(
+            if translate_lines_fn is not None and any(block_texts):
+                translated_blocks = await asyncio.get_event_loop().run_in_executor(
                     None,
                     lambda: translate_lines_fn(
-                        lines=line_texts,
+                        lines=block_texts,
                         source_language=resolved_source,
                         target_language=resolved_target,
                         context_preset=context_preset,
                         custom_context=custom_context,
                     ),
                 )
-                translated_text = " ".join(
-                    line for line in translated_lines if line
-                ).strip()
             else:
                 raw_res = await asyncio.get_event_loop().run_in_executor(
                     None,
@@ -161,8 +166,35 @@ async def ocr_image(
                     ),
                 )
                 translated_text = raw_res[0] if isinstance(raw_res, tuple) else raw_res
-                if len(line_texts) == 1 and not translated_lines[0]:
-                    translated_lines = [translated_text]
+                translated_blocks = [translated_text] if len(blocks) == 1 else [""] * len(blocks)
+
+            for block, block_translation in zip(blocks, translated_blocks, strict=False):
+                value = (block_translation or "").strip()
+                block["translated_text"] = value
+                indices = block["line_indices"]
+                if len(indices) == 1:
+                    if indices[0] < len(translated_lines):
+                        translated_lines[indices[0]] = value
+                    continue
+                # Older clients render one chip per line: hand each line its
+                # share of the sentence so no chip is empty, while the block
+                # keeps the full, correctly ordered translation.
+                block_lines = [
+                    line_texts[index] for index in indices if index < len(line_texts)
+                ]
+                for index, piece in zip(
+                    indices,
+                    split_block_translation(value, block_lines),
+                    strict=False,
+                ):
+                    if index < len(translated_lines):
+                        translated_lines[index] = piece
+
+            joined = " ".join(
+                block["translated_text"] for block in blocks if block["translated_text"]
+            ).strip()
+            if joined:
+                translated_text = joined
         except Exception as exc:  # noqa: BLE001
             # Keep the OCR result: translation is best-effort here, so a
             # translation outage must not discard recognized text and boxes.
@@ -185,6 +217,20 @@ async def ocr_image(
         for index, region in enumerate(regions)
     ]
 
+    response_blocks = [
+        OCRBlock(
+            text=block["text"],
+            translated_text=block["translated_text"],
+            points=block["points"],
+            left=float(block["left"]),
+            top=float(block["top"]),
+            right=float(block["right"]),
+            bottom=float(block["bottom"]),
+            line_indices=block["line_indices"],
+        )
+        for block in blocks
+    ]
+
     # Determine backward-compatible vietnamese_text for mobile client
     if detected_lang.lower() == "vi":
         vietnamese_text = extracted_text
@@ -203,6 +249,7 @@ async def ocr_image(
         translated_text=translated_text,
         boxes=text_boxes,
         lines=lines,
+        blocks=response_blocks,
         image_width=image_width,
         image_height=image_height,
         elapsed_ms=round(elapsed_ms, 2),

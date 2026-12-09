@@ -51,6 +51,14 @@ export interface OCRLine {
   bottom: number;
 }
 
+/**
+ * Một đoạn văn gồm nhiều dòng được dịch trọn câu.
+ * `line_indices` trỏ tới các phần tử trong `lines`.
+ */
+export interface OCRBlock extends OCRLine {
+  line_indices: number[];
+}
+
 export interface OCRResponse {
   vietnamese_text: string;
   extracted_text?: string;
@@ -59,6 +67,8 @@ export interface OCRResponse {
   translated_text?: string;
   boxes?: OCRBox[];
   lines?: OCRLine[];
+  /** Đoạn văn đã gộp: mỗi khối là một chip dịch, tránh cắt câu qua 2 dòng. */
+  blocks?: OCRBlock[];
   image_width?: number;
   image_height?: number;
   elapsed_ms?: number;

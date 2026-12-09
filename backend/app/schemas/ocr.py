@@ -23,6 +23,27 @@ class OCRLine(BaseModel):
     bottom: float = Field(default=0.0, description="Bottom bound in image pixels.")
 
 
+class OCRBlock(BaseModel):
+    """One paragraph of text lines translated as a whole sentence."""
+
+    text: str = Field(default="", description="Recognized text of every line in the block.")
+    translated_text: str = Field(
+        default="", description="Translation of the whole block, not of a single line."
+    )
+    points: list[Any] = Field(
+        default_factory=list,
+        description="Four corners in pixel coordinates (TL, TR, BR, BL).",
+    )
+    left: float = Field(default=0.0, description="Left bound in image pixels.")
+    top: float = Field(default=0.0, description="Top bound in image pixels.")
+    right: float = Field(default=0.0, description="Right bound in image pixels.")
+    bottom: float = Field(default=0.0, description="Bottom bound in image pixels.")
+    line_indices: list[int] = Field(
+        default_factory=list,
+        description="Indexes of the per-line regions covered by this block.",
+    )
+
+
 class OCRResponse(BaseModel):
     """Response returned by POST /api/ocr."""
 
@@ -46,6 +67,13 @@ class OCRResponse(BaseModel):
     lines: list[OCRLine] = Field(
         default_factory=list,
         description="Per-region recognized text and translation for overlay rendering.",
+    )
+    blocks: list[OCRBlock] = Field(
+        default_factory=list,
+        description=(
+            "Paragraph blocks: consecutive lines translated together so a sentence "
+            "wrapped over two lines is not split. Render one chip per block."
+        ),
     )
     image_width: int = Field(
         default=0,

@@ -79,7 +79,7 @@ export default function ImageResultCard({ image, onShowText }: Props) {
           resizeMode="contain"
         />
         <TranslatedTextOverlay
-          lines={image.lines}
+          lines={image.blocks.length > 0 ? image.blocks : image.lines}
           imageWidth={image.imageWidth}
           imageHeight={image.imageHeight}
           containerWidth={width}

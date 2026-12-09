@@ -30,7 +30,7 @@ import { strings } from '../constants/strings';
 import { useTranslationStore, isNetworkError } from '../store/translationStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { getHttpStatus } from '../services/api';
-import type { OCRBox, OCRLine } from '../services/api';
+import type { OCRBlock, OCRBox, OCRLine } from '../services/api';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
 type CamState = 'ready' | 'processing' | 'detected' | 'error' | 'noPermission';
@@ -49,6 +49,8 @@ interface OcrResult {
   text: string;
   boxes: OCRBox[];
   lines: OCRLine[];
+  /** Đoạn văn gộp: một chip cho cả câu thay vì cắt theo từng dòng. */
+  blocks: OCRBlock[];
   imageWidth: number;
   imageHeight: number;
 }
@@ -382,7 +384,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                 {camState === 'detected' && ocrResult !== null ? (
                   showTranslations && ocrResult.lines.length > 0 ? (
                     <TranslatedTextOverlay
-                      lines={ocrResult.lines}
+                      lines={ocrResult.blocks.length > 0 ? ocrResult.blocks : ocrResult.lines}
                       imageWidth={ocrResult.imageWidth}
                       imageHeight={ocrResult.imageHeight}
                       containerWidth={imageArea.width}

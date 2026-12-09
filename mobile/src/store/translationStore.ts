@@ -6,7 +6,7 @@ import {
   synthesizeSpeech as apiSynthesizeSpeech,
   saveBase64Audio,
 } from '../services/api';
-import type { OCRBox, OCRLine } from '../services/api';
+import type { OCRBlock, OCRBox, OCRLine } from '../services/api';
 import { StreamClient } from '../services/stream';
 import {
   startLiveAudioCapture,
@@ -38,6 +38,8 @@ export interface OCRResultPayload {
   text: string;
   boxes: OCRBox[];
   lines: OCRLine[];
+  /** Đoạn văn gộp nhiều dòng: nguồn để vẽ một chip cho cả câu. */
+  blocks: OCRBlock[];
   imageWidth: number;
   imageHeight: number;
 }
@@ -242,6 +244,7 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       text: (result.extracted_text ?? '').trim(),
       boxes: Array.isArray(result.boxes) ? result.boxes : [],
       lines: Array.isArray(result.lines) ? result.lines : [],
+      blocks: Array.isArray(result.blocks) ? result.blocks : [],
       imageWidth: result.image_width ?? 0,
       imageHeight: result.image_height ?? 0,
     };
