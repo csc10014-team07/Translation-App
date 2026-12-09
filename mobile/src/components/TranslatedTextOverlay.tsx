@@ -13,14 +13,17 @@ import { cameraColors } from '../theme/colors';
 import { getOcrBoxLayout } from '../utils/ocrBox';
 import { s } from '../utils/scale';
 
+/** A line, or a paragraph block that still carries its line indexes. */
+type OverlayLine = OCRLine & { line_indices?: number[] };
+
 interface Props {
-  lines: OCRLine[];
+  lines: OverlayLine[];
   imageWidth: number;
   imageHeight: number;
   containerWidth: number;
   containerHeight: number;
   /** Có thể bỏ trống khi lớp phủ chỉ để hiển thị (không cần chạm). */
-  onPressLine?: (line: OCRLine) => void;
+  onPressLine?: (line: OverlayLine) => void;
 }
 
 export default function TranslatedTextOverlay({
@@ -53,7 +56,11 @@ export default function TranslatedTextOverlay({
         if (boxWidth <= 0 || boxHeight <= 0) return null;
 
         const translated = line.translated_text.trim();
-        const fontSize = Math.max(9, Math.min(boxHeight * 0.52, 26));
+        // A block is one sentence spread over several source lines; scale the
+        // chip font from the source line count so the translation stays at or
+        // below the original text size instead of growing with the union box.
+        const sourceLines = line.line_indices?.length ?? 1;
+        const fontSize = Math.max(9, Math.min((boxHeight / sourceLines) * 0.52, 26));
         const lineHeight = fontSize * 1.18;
         const maxLines = Math.max(1, Math.floor((boxHeight - s(4)) / lineHeight));
 
