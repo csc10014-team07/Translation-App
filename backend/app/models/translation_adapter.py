@@ -1,9 +1,11 @@
 """Translation Adapter wrapping TranslateGemma 4B GGUF with context."""
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import threading
+import unicodedata
 from collections import OrderedDict
 from collections.abc import Generator
 from pathlib import Path
@@ -54,6 +56,11 @@ LANGUAGE_CODES = {
 MAX_NEW_TOKENS = 512
 LINE_TRANSLATION_BATCH_SIZE = 8
 LINE_TRANSLATION_CACHE_SIZE = 512
+# PP-OCRv6 drops marks and sometimes the accented letter itself ("người" ->
+# "ngưi"), so a restored line is compared on base letters instead of equality.
+# A translation ("Xin chao ban" -> "Hello friend") scores far below this floor.
+RESTORE_MIN_SIMILARITY = 0.62
+RESTORE_LENGTH_TOLERANCE = 0.4
 _LINE_TRANSLATION_CONTEXT = (
     "Translate each input line independently. Preserve exactly one output line per "
     "input line, in the same order. Do not merge or split lines. Do not add numbering, "
@@ -678,6 +685,97 @@ class TranslationAdapter:
                     )
 
         return results
+
+    @staticmethod
+    def _strip_diacritics(value: str) -> str:
+        """Return the base letters of Vietnamese text, keeping the word shape."""
+        decomposed = unicodedata.normalize("NFD", value)
+        base = "".join(char for char in decomposed if not unicodedata.combining(char))
+        return base.replace("đ", "d").replace("Đ", "D")
+
+    @classmethod
+    def _diacritic_signature(cls, value: str) -> str:
+        """Return the base letters of a line, without digits or punctuation.
+
+        Digits and punctuation are dropped on purpose: a translated price keeps the
+        same numbers, so only the letters can prove that a line was not translated.
+        """
+        letters = (char for char in cls._strip_diacritics(value) if char.isalpha())
+        return "".join(letters).lower()
+
+    @classmethod
+    def _is_restore_only(cls, original: str, candidate: str) -> bool:
+        """True when ``candidate`` looks like the same line with marks restored.
+
+        PP-OCRv6 cannot emit 44 of the 67 Vietnamese letters, so the recognizer
+        both loses marks and drops the accented letter ("khỏe" -> "khe"). Requiring
+        identical base letters would reject every such line, so a high overlap of
+        base letters is used instead: a translation or a rewritten sentence shares
+        far fewer letters than the restored spelling does.
+        """
+        source = cls._diacritic_signature(original)
+        restored = cls._diacritic_signature(candidate)
+        if not restored:
+            return False
+        length_ratio = len(restored) / max(1, len(source))
+        if not 1 - RESTORE_LENGTH_TOLERANCE <= length_ratio <= 1 + RESTORE_LENGTH_TOLERANCE:
+            return False
+        return difflib.SequenceMatcher(None, source, restored).ratio() >= RESTORE_MIN_SIMILARITY
+
+    def build_diacritic_restore_prompt(self, lines: list[str]) -> str:
+        """Build a prompt that only restores Vietnamese spelling, never translates."""
+        numbered = "\n".join(f"[{index + 1}] {line}" for index, line in enumerate(lines))
+        return (
+            "<start_of_turn>user\n"
+            "Bạn là công cụ khôi phục chính tả tiếng Việt, không phải trình dịch. "
+            "Các dòng bên dưới do OCR đọc nên có thể thiếu dấu thanh, dấu mũ, dấu "
+            "trăng, và đôi khi thiếu cả chữ có dấu (ví dụ 'ngưi' là 'người', 'khe' "
+            "là 'khỏe'). Hãy viết lại đúng chính tả tiếng Việt cho từng dòng. "
+            "Giữ nguyên số từ, thứ tự từ, số liệu và số dòng. "
+            "Không dịch sang ngôn ngữ khác, không giải thích, không thêm hoặc bớt từ.\n"
+            f"Xuất đúng {len(lines)} dòng, mỗi dòng theo dạng [số] nội dung.\n\n"
+            f"<<<SOURCE>>>\n{numbered}\n<<<END_SOURCE>>><end_of_turn>\n"
+            "<start_of_turn>model\n"
+        )
+
+    def restore_vietnamese_diacritics(self, lines: list[str]) -> list[str]:
+        """Restore Vietnamese spelling that the PP-OCRv6 vocabulary cannot produce.
+
+        A candidate line replaces the OCR text only when it keeps the same base
+        letters (see ``_is_restore_only``), so a model that translates or rewrites
+        a line cannot corrupt the OCR text: the original line is kept instead.
+        """
+        normalized = [" ".join(str(line).split()) for line in lines]
+        indices = [index for index, text in enumerate(normalized) if text]
+        if not indices:
+            return normalized
+
+        self.load()
+        if self._llm is None:
+            return normalized
+
+        restored = list(normalized)
+        for start in range(0, len(indices), LINE_TRANSLATION_BATCH_SIZE):
+            chunk = indices[start : start + LINE_TRANSLATION_BATCH_SIZE]
+            texts = [normalized[index] for index in chunk]
+            try:
+                with self._lock:
+                    output = self._generate(self.build_diacritic_restore_prompt(texts))
+            except Exception as exc:  # noqa: BLE001 - OCR text must survive a bad restore
+                logger.warning("Vietnamese diacritic restore failed: %s", exc)
+                continue
+
+            candidates = self._parse_translated_lines(
+                output["choices"][0]["text"], len(texts)
+            )
+            if candidates is None:
+                logger.warning("Diacritic restore returned an unexpected line count")
+                continue
+
+            for index, original, candidate in zip(chunk, texts, candidates, strict=True):
+                if self._is_restore_only(original, candidate):
+                    restored[index] = candidate
+        return restored
 
     @staticmethod
     def _line_cache_key(
