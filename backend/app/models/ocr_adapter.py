@@ -36,6 +36,12 @@ _RAPIDOCR_ONLY_LANGUAGES = frozenset({"zh", "ja"})
 _EASYOCR_CROP_PADDING_RATIO = 0.15
 # One recognition batch for all lines of an image is faster than line by line.
 _EASYOCR_BATCH_SIZE = 8
+# PP-OCRv6 ships with 0.5/0.3 detection thresholds. A handheld photo often
+# carries small or low-contrast print right below that bar: with the defaults a
+# 12 px page produced no box at all and only 1 of 8 lines at 14 px, while a
+# photo without text still produced none after lowering them.
+_DETECTION_BOX_THRESHOLD = 0.3
+_DETECTION_THRESHOLD = 0.2
 
 
 def _resolve_model_root_dir(
@@ -285,6 +291,8 @@ class OCRAdapter:
                 "Det.engine_type": EngineType.ONNXRUNTIME,
                 "Det.model_type": ModelType.SMALL,
                 "Det.ocr_version": OCRVersion.PPOCRV6,
+                "Det.box_thresh": _DETECTION_BOX_THRESHOLD,
+                "Det.thresh": _DETECTION_THRESHOLD,
                 "Rec.engine_type": EngineType.ONNXRUNTIME,
                 "Rec.model_type": ModelType.SMALL,
                 "Rec.ocr_version": OCRVersion.PPOCRV6,

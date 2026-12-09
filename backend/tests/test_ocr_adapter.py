@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import io
 
+import pytest
 from app.models.ocr_adapter import (
+    _DETECTION_BOX_THRESHOLD,
+    _DETECTION_THRESHOLD,
     _easyocr_crop_boxes,
     _prefers_easyocr_recognition,
     _resolve_model_root_dir,
@@ -199,6 +202,28 @@ def test_image_size_uses_original_photo_dimensions_when_rapidocr_downscales():
     assert get_ocr_adapter()._image_size(
         _DownscaledResult(), buf.getvalue()
     ) == (3024, 4032)
+
+
+def test_create_engine_keeps_small_text_above_the_detection_threshold(monkeypatch):
+    """The engine must not fall back to the 0.5/0.3 defaults that drop print.
+
+    A phone photo of a page carries small or low-contrast text: with the
+    defaults a 12 px page produced no box at all and only 1 of 8 lines at
+    14 px, so lines silently disappeared from the result.
+    """
+    rapidocr = pytest.importorskip("rapidocr")
+    captured: dict[str, object] = {}
+
+    class _RecordingRapidOCR:
+        def __init__(self, params=None):
+            captured.update(params or {})
+
+    monkeypatch.setattr(rapidocr, "RapidOCR", _RecordingRapidOCR)
+
+    get_ocr_adapter()._create_engine()
+
+    assert captured["Det.box_thresh"] == _DETECTION_BOX_THRESHOLD
+    assert captured["Det.thresh"] == _DETECTION_THRESHOLD
 
 
 def test_ocr_adapter_extract_sample_menu():
