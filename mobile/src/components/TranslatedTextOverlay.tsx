@@ -7,14 +7,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from 'react-native';
-import type { OCRLine } from '../services/api';
+import type { OverlayLine } from '../utils/ocrOverlay';
 import { strings } from '../constants/strings';
 import { cameraColors } from '../theme/colors';
 import { getOcrBoxLayout } from '../utils/ocrBox';
 import { s } from '../utils/scale';
-
-/** A line, or a paragraph block that still carries its line indexes. */
-type OverlayLine = OCRLine & { line_indices?: number[] };
 
 interface Props {
   lines: OverlayLine[];
