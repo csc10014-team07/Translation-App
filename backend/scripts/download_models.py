@@ -6,8 +6,7 @@ Downloads the required model weights into local storage / cache:
 1. PhoASR-whisper-small -> models/phoasr
 2. TranslateGemma 4B GGUF (Q5_K_M) -> models/gemma/translategemma-4b-it.Q5_K_M.gguf
 3. Pocket TTS (multi-language checkpoints) -> Hugging Face cache (~/.cache/huggingface/hub/)
-4. RapidOCR PP-OCRv6 small (ONNX) -> models/rapidocr
-5. EasyOCR Vietnamese recognizer -> models/easyocr
+4. RapidOCR PP-OCRv6 medium det/rec (ONNX) -> models/rapidocr
 """
 import argparse
 import shutil
@@ -118,9 +117,9 @@ def download_pocket_tts(languages: list[str]) -> None:
 
 
 def download_rapidocr(target_dir: Path) -> None:
-    """Pre-download the RapidOCR PP-OCRv6 small ONNX models."""
+    """Pre-download the RapidOCR PP-OCRv6 medium ONNX models."""
     target_dir.mkdir(parents=True, exist_ok=True)
-    print(f"\n[4/5] Downloading RapidOCR PP-OCRv6 small models to {target_dir}...")
+    print(f"\n[4/4] Downloading RapidOCR PP-OCRv6 medium models to {target_dir}...")
     try:
         from rapidocr.inference_engine.base import FileInfo
         from rapidocr.utils.download_models import download_task
@@ -133,9 +132,9 @@ def download_rapidocr(target_dir: Path) -> None:
         return
 
     tasks = (
-        (TaskType.DET, OCRVersion.PPOCRV6, ModelType.SMALL),
+        (TaskType.DET, OCRVersion.PPOCRV6, ModelType.MEDIUM),
         (TaskType.CLS, OCRVersion.PPOCRV4, ModelType.MOBILE),
-        (TaskType.REC, OCRVersion.PPOCRV6, ModelType.SMALL),
+        (TaskType.REC, OCRVersion.PPOCRV6, ModelType.MEDIUM),
     )
     try:
         for task_type, ocr_version, model_type in tasks:
@@ -153,40 +152,9 @@ def download_rapidocr(target_dir: Path) -> None:
     except Exception as exc:
         print(
             f"Failed to download RapidOCR models: {exc}\n"
-            "If the server is offline, copy PP-OCRv6_det_small.onnx, "
-            "PP-OCRv6_rec_small.onnx and ch_ppocr_mobile_v2.0_cls_mobile.onnx "
+            "If the server is offline, copy PP-OCRv6_det_medium.onnx, "
+            "PP-OCRv6_rec_medium.onnx and ch_ppocr_mobile_v2.0_cls_mobile.onnx "
             f"into: {target_dir}"
-        )
-
-
-def download_easyocr(target_dir: Path) -> None:
-    """Pre-download the EasyOCR Vietnamese recognition model."""
-    target_dir.mkdir(parents=True, exist_ok=True)
-    print(f"\n[5/5] Downloading EasyOCR Vietnamese recognizer to {target_dir}...")
-    try:
-        import easyocr
-    except ImportError:
-        print(
-            "WARNING: easyocr is not installed. Run "
-            "`pip install -r backend/requirements.txt` before downloading OCR models."
-        )
-        return
-
-    try:
-        # Only the recognizer is needed: RapidOCR detects the line boxes.
-        easyocr.Reader(
-            ["vi"],
-            gpu=False,
-            detector=False,
-            model_storage_directory=str(target_dir),
-            verbose=False,
-        )
-        print(f"EasyOCR Vietnamese recognizer ready at: {target_dir}")
-    except Exception as exc:
-        print(
-            f"Failed to download EasyOCR Vietnamese recognizer: {exc}\n"
-            "If the server is offline, copy the vietnamese_g2 recognition weights "
-            f"and the vgg_transformer config into: {target_dir}"
         )
 
 
@@ -216,7 +184,7 @@ def main() -> None:
     parser.add_argument(
         "--skip-ocr",
         action="store_true",
-        help="Skip downloading RapidOCR and EasyOCR models",
+        help="Skip downloading the RapidOCR PP-OCRv6 models",
     )
     parser.add_argument(
         "--tts-languages",
@@ -236,7 +204,6 @@ def main() -> None:
     gemma_file = base_dir / "gemma" / "translategemma-4b-it.Q5_K_M.gguf"
     phoasr_dir = base_dir / "phoasr"
     rapidocr_dir = base_dir / "rapidocr"
-    easyocr_dir = base_dir / "easyocr"
 
     if not args.skip_phoasr:
         download_phoasr(phoasr_dir)
@@ -253,7 +220,6 @@ def main() -> None:
 
     if not args.skip_ocr:
         download_rapidocr(rapidocr_dir)
-        download_easyocr(easyocr_dir)
 
     print("\n[Done] All requested models downloaded or configured successfully.")
 

@@ -101,7 +101,7 @@ bash setup-wizard.sh
    ```
    - PhoASR: `Qualcomm-AI-Research/PhoASR-whisper-small` -> `./models/phoasr`
    - TranslateGemma: `translategemma-4b-it.Q5_K_M.gguf` -> `./models/gemma/`
-   - RapidOCR: PP-OCRv6 small ONNX det/rec + PP-OCRv4 cls -> `./models/rapidocr`
+   - RapidOCR: PP-OCRv6 medium ONNX det/rec + PP-OCRv4 cls -> `./models/rapidocr`
    - Pocket TTS: optional, use `--tts-languages english` (or `all`)
    - Set `GEMMA_GGUF_PATH`, `PHOASR_LOCAL_DIR` and `RAPIDOCR_MODEL_DIR` in `.env` if using non-default paths.
 
@@ -215,7 +215,8 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 - `GET /health`: Core health probe reporting device status and allocated GPU VRAM.
 - `POST /api/translate`: Context-aware text translation with multi-tier fallback.
 - `POST /api/asr`: Vietnamese speech-to-text multipart audio endpoint.
-- `POST /api/ocr`: Two-stage image text extraction and contextual translation.
+- `POST /api/ocr`: PP-OCRv6 (medium) text extraction, contextual translation, and a
+  translated image (source text inpainted out, translation rendered in place).
 - `POST /api/tts`: Hybrid speech synthesis and CPU voice cloning.
 - `WebSocket /ws/stream`: Bi-directional real-time speech and token streaming.
 

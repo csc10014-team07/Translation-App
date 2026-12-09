@@ -1,21 +1,24 @@
-"""OCR Adapter: RapidOCR for layout, EasyOCR for Vietnamese recognition.
+"""OCR Adapter: PP-OCRv6 (medium) detection + recognition on ONNX Runtime.
 
-RapidOCR converts the PaddleOCR models to ONNX and runs them through ONNX
-Runtime on the CPU, so OCR never consumes GPU VRAM. Its PP-OCRv6 multilingual
-dictionary, however, only carries base Latin letters (``ơ``, ``ă``, ``đ``) and
-no tone-marked vowels (``ế``, ``ộ``, ``ữ``), so Vietnamese text loses its tones
-and becomes unreadable. The layout (detection) still comes from RapidOCR, and
-the cropped line images are read by EasyOCR's Vietnamese recognition model,
-which knows the full tone-marked alphabet.
+RapidOCR converts the PaddleOCR PP-OCRv6 models to ONNX and runs them through
+ONNX Runtime on the CPU, so OCR never consumes GPU VRAM. A single multilingual
+recognizer reads every supported script: Latin (including Vietnamese), Chinese
+and Japanese.
 
-Chinese and Japanese keep RapidOCR recognition, because the Vietnamese model
-cannot read CJK glyphs.
+The PP-OCRv6 vocabulary is embedded in the ONNX model and holds only 23 of the
+67 Vietnamese letters: every ``hỏi``/``ngã``/``nặng`` form is missing, along
+with many circumflex and hook forms (``ế``, ``ộ``, ``ữ``, ``ờ``). Recognition
+therefore loses marks and can even drop the accented letter itself
+(``người`` -> ``ngưi``). ``TranslationAdapter.restore_vietnamese_diacritics``
+repairs the spelling from context before translation; see
+``app/api/routes/ocr.py``.
 """
 from __future__ import annotations
 
 import io
 import logging
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -25,17 +28,10 @@ logger = logging.getLogger(__name__)
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
-# EasyOCR's Vietnamese recognition model carries the full tone-marked alphabet
-# and still reads English perfectly, so both Latin languages use it.
-_EASYOCR_MODEL_LANGUAGES = ("vi",)
-# The Vietnamese model cannot read CJK glyphs: Chinese and Japanese stay on
-# the PP-OCRv6 recognizer.
-_RAPIDOCR_ONLY_LANGUAGES = frozenset({"zh", "ja"})
-# Detection boxes hug the glyphs and can clip the accents stacked above a vowel
-# (ế, ộ), so every crop gets a little vertical breathing room.
-_EASYOCR_CROP_PADDING_RATIO = 0.15
-# One recognition batch for all lines of an image is faster than line by line.
-_EASYOCR_BATCH_SIZE = 8
+
+def normalize_ocr_text(value: Any) -> str:
+    """Normalize recognized text to NFC so composed Vietnamese letters stay one codepoint."""
+    return unicodedata.normalize("NFC", str(value)).strip()
 
 
 def _resolve_model_root_dir(
@@ -110,52 +106,6 @@ def _resolve_bounds(raw_boxes: list[Any], image_width: int, image_height: int) -
         max_x = max(max_x, max(p[0] for p in points))
         max_y = max(max_y, max(p[1] for p in points))
     return max(1, int(max_x)), max(1, int(max_y))
-
-
-def _prefers_easyocr_recognition(language_hint: str | None) -> bool:
-    """Return True unless the user explicitly asked for Chinese or Japanese.
-
-    The mobile app always sends the selected source language, so Chinese and
-    Japanese images keep the PP-OCRv6 recognizer. When the hint is missing,
-    Vietnamese/English is the safe default: the app's default source language
-    is Vietnamese.
-    """
-    return (language_hint or "").strip().lower() not in _RAPIDOCR_ONLY_LANGUAGES
-
-
-def _easyocr_crop_boxes(
-    raw_boxes: list[Any], image_width: int, image_height: int
-) -> list[list[int]]:
-    """Turn detected quadrilaterals into EasyOCR ``horizontal_list`` crops.
-
-    The returned list is aligned with ``raw_boxes``: an unparseable box keeps
-    its slot as a 1x1 crop instead of shifting every later line onto the wrong
-    text.
-    """
-    width = max(1, int(image_width))
-    height = max(1, int(image_height))
-    crops: list[list[int]] = []
-    for raw in raw_boxes:
-        points = _parse_points(raw)
-        if points is None:
-            crops.append([0, 1, 0, 1])
-            continue
-        xs = [point[0] for point in points]
-        ys = [point[1] for point in points]
-        left = min(width - 1, max(0, int(min(xs))))
-        right = min(width, max(left + 1, int(max(xs))))
-        top = max(0, int(min(ys)))
-        bottom = min(height, max(top + 1, int(max(ys))))
-        padding = max(2, int((bottom - top) * _EASYOCR_CROP_PADDING_RATIO))
-        crops.append(
-            [
-                left,
-                right,
-                max(0, top - padding),
-                min(height, bottom + padding),
-            ]
-        )
-    return crops
 
 
 def build_text_boxes(
@@ -263,17 +213,15 @@ def _split_engine_result(result: Any) -> tuple[list[Any], list[str], Any]:
 
 
 class OCRAdapter:
-    """Two-Stage OCR adapter: RapidOCR layout + Vietnamese-aware recognition."""
+    """PP-OCRv6 medium detection and recognition on CPU."""
 
     def __init__(self) -> None:
         self._engine: Any = None
         self._legacy_engine: bool = False
-        self._easyocr: Any = None
-        self._easyocr_unavailable: bool = False
         self._lock = threading.Lock()
 
     def _create_engine(self) -> Any:
-        """Create a RapidOCR engine, preferring the v3 multilingual models."""
+        """Create a RapidOCR engine with the PP-OCRv6 medium det/rec models."""
         model_root = _resolve_model_root_dir(settings.RAPIDOCR_MODEL_DIR)
         try:
             model_root.mkdir(parents=True, exist_ok=True)
@@ -283,14 +231,14 @@ class OCRAdapter:
                 "Global.model_root_dir": str(model_root),
                 "Global.log_level": "warning",
                 "Det.engine_type": EngineType.ONNXRUNTIME,
-                "Det.model_type": ModelType.SMALL,
+                "Det.model_type": ModelType.MEDIUM,
                 "Det.ocr_version": OCRVersion.PPOCRV6,
                 "Rec.engine_type": EngineType.ONNXRUNTIME,
-                "Rec.model_type": ModelType.SMALL,
+                "Rec.model_type": ModelType.MEDIUM,
                 "Rec.ocr_version": OCRVersion.PPOCRV6,
             }
             logger.info(
-                "Loading RapidOCR PP-OCRv6 small (ONNX Runtime, CPU, 0MB VRAM) from %s...",
+                "Loading RapidOCR PP-OCRv6 medium (ONNX Runtime, CPU, 0MB VRAM) from %s...",
                 model_root,
             )
             self._legacy_engine = False
@@ -316,81 +264,6 @@ class OCRAdapter:
                 logger.error("rapidocr is not installed.")
                 self._engine = None
 
-    def _load_easyocr(self) -> Any:
-        """Load EasyOCR's Vietnamese recognizer, or None when it is unusable.
-
-        Only the recognition model is loaded: RapidOCR already produced the
-        line boxes, so downloading the CRAFT detector would be wasted work.
-        """
-        if self._easyocr is not None:
-            return self._easyocr
-        if self._easyocr_unavailable:
-            return None
-        try:
-            import easyocr
-
-            model_dir = _resolve_model_root_dir(settings.EASYOCR_MODEL_DIR)
-            model_dir.mkdir(parents=True, exist_ok=True)
-            logger.info(
-                "Loading EasyOCR Vietnamese recognizer (CPU, 0MB VRAM) from %s...",
-                model_dir,
-            )
-            recognizer = easyocr.Reader(
-                list(_EASYOCR_MODEL_LANGUAGES),
-                gpu=False,
-                detector=False,
-                model_storage_directory=str(model_dir),
-                verbose=False,
-            )
-            recognizer.batch_size = _EASYOCR_BATCH_SIZE
-            self._easyocr = recognizer
-            logger.info("EasyOCR Vietnamese recognizer ready.")
-            return recognizer
-        except Exception as exc:  # noqa: BLE001 - any failure means "use RapidOCR text"
-            logger.warning(
-                "EasyOCR Vietnamese recognizer unavailable (%s); "
-                "falling back to RapidOCR text (Vietnamese tones may be lost).",
-                exc,
-            )
-            self._easyocr_unavailable = True
-            return None
-
-    def _recognize_lines(
-        self, recognizer: Any, image_input: bytes | str | Path, raw_boxes: list[Any]
-    ) -> list[str] | None:
-        """Read every detected line with EasyOCR, in one batched pass."""
-        try:
-            import numpy as np
-            from PIL import Image, ImageOps
-
-            source: Any = (
-                io.BytesIO(image_input)
-                if isinstance(image_input, (bytes, bytearray))
-                else image_input
-            )
-            with Image.open(source) as pil_img:
-                # Phone photos carry their rotation in EXIF; the detection boxes
-                # are already upright, so the crops must be too.
-                pixels = np.asarray(ImageOps.exif_transpose(pil_img).convert("RGB"))
-            # The crop bounds come from the upright pixels: a rotated photo has
-            # swapped width/height compared with the raw EXIF size.
-            crops = _easyocr_crop_boxes(raw_boxes, pixels.shape[1], pixels.shape[0])
-            # EasyOCR crops with OpenCV conventions, i.e. blue-green-red.
-            image = pixels[:, :, ::-1]
-            results = recognizer.recognize(
-                image, horizontal_list=crops, free_list=[], detail=1
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("EasyOCR recognition failed (%s); using RapidOCR text.", exc)
-            return None
-
-        texts = [""] * len(crops)
-        for index, item in enumerate(results or []):
-            if index >= len(texts) or not item or len(item) < 2:
-                continue
-            texts[index] = str(item[1]).strip()
-        return texts
-
     def _image_size(self, result: Any, image_input: bytes | str | Path) -> tuple[int, int]:
         image = getattr(result, "img", None)
         shape = getattr(image, "shape", None)
@@ -410,20 +283,15 @@ class OCRAdapter:
             logger.debug("Could not resolve image size for OCR output", exc_info=True)
         return 0, 0
 
-    def _run_engine(self, image_input: bytes | str | Path, *, recognize: bool) -> Any:
-        """Run RapidOCR with explicit flags.
-
-        RapidOCR treats ``None`` as "keep the previous value", so a
-        detection-only call would silence recognition for every later image
-        unless each call states what it wants.
-        """
+    def _run_engine(self, image_input: bytes | str | Path) -> Any:
+        """Run RapidOCR on one image with detection, angle classification and recognition."""
         if self._legacy_engine:
             return self._engine(image_input)
         return self._engine(
             image_input,
             use_det=True,
-            use_cls=recognize,
-            use_rec=recognize,
+            use_cls=True,
+            use_rec=True,
         )
 
     def extract_text_regions(
@@ -433,52 +301,31 @@ class OCRAdapter:
 
         Args:
             image_input: Image bytes or a path.
-            language_hint: Source language chosen by the user. Chinese and
-                Japanese keep the RapidOCR recognizer; everything else is read
-                by the Vietnamese model.
+            language_hint: Kept for API compatibility. The PP-OCRv6 recognizer
+                is multilingual, so one model reads every supported script.
 
         Returns:
             Tuple of (full_text, detected_language, regions). Each region holds
             the recognized ``text`` plus its four-corner box and bounds.
         """
+        del language_hint
         self.load()
         if self._engine is None:
             raise RuntimeError(
                 "RapidOCR engine is not available. Please verify rapidocr is installed."
             )
 
-        use_easyocr = not self._legacy_engine and _prefers_easyocr_recognition(
-            language_hint
-        )
-        recognizer = self._load_easyocr() if use_easyocr else None
-
         with self._lock:
             try:
-                # Skip RapidOCR's narrow-dictionary recognition when EasyOCR
-                # reads the lines afterwards.
-                result = self._run_engine(image_input, recognize=recognizer is None)
+                result = self._run_engine(image_input)
             except Exception as exc:
                 raise RuntimeError(f"RapidOCR inference failed: {exc}") from exc
-
             raw_boxes, texts, result_obj = _split_engine_result(result)
-            if not raw_boxes:
-                return "", "en", []
 
-            if recognizer is not None:
-                recognized = self._recognize_lines(recognizer, image_input, raw_boxes)
-                if recognized is None or not any(text.strip() for text in recognized):
-                    # Never lose the text because the second recognizer failed:
-                    # fall back to RapidOCR's own recognition for this image.
-                    try:
-                        result = self._run_engine(image_input, recognize=True)
-                    except Exception as exc:
-                        raise RuntimeError(f"RapidOCR inference failed: {exc}") from exc
-                    raw_boxes, texts, result_obj = _split_engine_result(result)
-                    if not raw_boxes:
-                        return "", "en", []
-                else:
-                    texts = recognized
+        if not raw_boxes:
+            return "", "en", []
 
+        texts = [normalize_ocr_text(text) for text in texts]
         image_width, image_height = self._image_size(result_obj, image_input)
         regions = build_text_regions(raw_boxes, texts, image_width, image_height)
         full_text = " ".join(region["text"] for region in regions if region["text"]).strip()

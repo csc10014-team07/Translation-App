@@ -2,17 +2,23 @@
 from __future__ import annotations
 
 import io
+import unicodedata
 
 from app.models.ocr_adapter import (
-    _easyocr_crop_boxes,
-    _prefers_easyocr_recognition,
     _resolve_model_root_dir,
     build_text_boxes,
     build_text_regions,
     detect_language,
     get_ocr_adapter,
+    normalize_ocr_text,
 )
 from PIL import Image, ImageDraw
+
+
+def test_normalize_ocr_text_strips_and_composes_vietnamese():
+    decomposed = unicodedata.normalize("NFD", "  Việt Nam  ")
+
+    assert normalize_ocr_text(decomposed) == "Việt Nam"
 
 
 def test_resolve_model_root_dir_keeps_absolute_path(tmp_path):
@@ -29,18 +35,6 @@ def test_resolve_model_root_dir_keeps_existing_cwd_path(tmp_path):
         "./models/rapidocr", cwd=cwd, project_root=tmp_path / "project"
     )
     assert resolved == (cwd / "models" / "rapidocr").resolve()
-
-
-def test_prefers_easyocr_recognition_for_latin_languages():
-    assert _prefers_easyocr_recognition("vi") is True
-    assert _prefers_easyocr_recognition("en") is True
-    assert _prefers_easyocr_recognition(None) is True
-    assert _prefers_easyocr_recognition("") is True
-
-
-def test_prefers_easyocr_recognition_keeps_rapidocr_for_cjk():
-    assert _prefers_easyocr_recognition("zh") is False
-    assert _prefers_easyocr_recognition("JA") is False
 
 
 def test_resolve_model_root_dir_falls_back_to_project_root(tmp_path):
@@ -117,46 +111,6 @@ def test_build_text_boxes_drops_invalid_shapes():
     raw = [[[10, 20], [30, 40]], [[-1, -1], [0, 0], [0, 0], [-1, -1]]]
     assert build_text_boxes(raw, image_width=100, image_height=100) == []
     assert build_text_boxes([], image_width=100, image_height=100) == []
-
-
-def test_easyocr_crop_boxes_pad_and_clamp_to_the_image():
-    raw = [
-        [[10, 20], [110, 22], [108, 60], [12, 58]],
-        [[-40, -40], [60, -36], [58, 40], [-38, 36]],
-    ]
-
-    crops = _easyocr_crop_boxes(raw, image_width=120, image_height=100)
-
-    assert len(crops) == 2
-    left, right, top, bottom = crops[0]
-    assert (left, right) == (10, 110)
-    # The crop grows past the glyph box so accents are not clipped.
-    assert top < 20 and bottom > 60
-    # The second box is clamped into the image instead of becoming negative.
-    assert crops[1][0] == 0 and crops[1][2] == 0
-    assert crops[1][1] <= 120 and crops[1][3] <= 100
-
-
-def test_easyocr_crop_boxes_keep_alignment_for_invalid_box():
-    raw = [
-        [[10, 20], [30, 40]],  # not a quadrilateral
-        [[10, 10], [50, 10], [50, 40], [10, 40]],
-    ]
-
-    crops = _easyocr_crop_boxes(raw, image_width=100, image_height=100)
-
-    assert len(crops) == 2
-    assert crops[0] == [0, 1, 0, 1]
-    assert crops[1][0] == 10
-
-
-def test_easyocr_crop_boxes_keep_one_pixel_minimum():
-    raw = [[[5, 5], [5, 5], [5, 5], [5, 5]]]
-
-    crops = _easyocr_crop_boxes(raw, image_width=10, image_height=10)
-
-    left, right, top, bottom = crops[0]
-    assert right > left and bottom > top
 
 
 def test_build_text_regions_pairs_text_and_boxes():

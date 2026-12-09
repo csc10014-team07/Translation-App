@@ -48,7 +48,6 @@ class Settings(BaseSettings):
     PHOASR_LOCAL_DIR: str = "./models/phoasr"
     GEMMA_GGUF_PATH: str = "./models/gemma/translategemma-4b-it.Q5_K_M.gguf"
     RAPIDOCR_MODEL_DIR: str = "./models/rapidocr"
-    EASYOCR_MODEL_DIR: str = "./models/easyocr"
 
     # ── Compute device ─────────────────────────────────────────────────────
     DEVICE: str = "cuda"
