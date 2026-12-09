@@ -181,6 +181,26 @@ def test_build_text_regions_keeps_alignment_when_box_is_invalid():
     assert regions[0]["text"] == "kept"
 
 
+def test_image_size_uses_original_photo_dimensions_when_rapidocr_downscales():
+    """A phone photo larger than max_side_len must keep its real pixel size.
+
+    RapidOCR downscales the frame it detects on (max side 2000 px by default)
+    and maps the boxes back to the original pixels. ``result.img`` holds the
+    downscaled frame, so returning its shape clamped and dropped regions in the
+    right/bottom half of the photo — the camera path returned no text at all.
+    """
+    img = Image.new("RGB", (3024, 4032), color=(255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+
+    class _DownscaledResult:
+        img = type("Img", (), {"shape": (1984, 1504, 3)})()
+
+    assert get_ocr_adapter()._image_size(
+        _DownscaledResult(), buf.getvalue()
+    ) == (3024, 4032)
+
+
 def test_ocr_adapter_extract_sample_menu():
     adapter = get_ocr_adapter()
     adapter.load()
