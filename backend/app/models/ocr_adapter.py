@@ -45,6 +45,12 @@ from app.models.ocr_boxes import (
 logger = logging.getLogger(__name__)
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
+# PP-OCRv6 ships with 0.5/0.3 detection thresholds. A handheld photo often
+# carries small or low-contrast print right below that bar: with the defaults a
+# 12 px page produced no box at all and only 1 of 8 lines at 14 px, while a
+# photo without text still produced none after lowering them.
+_DETECTION_BOX_THRESHOLD = 0.3
+_DETECTION_THRESHOLD = 0.2
 
 
 def normalize_ocr_text(value: Any) -> str:
@@ -253,6 +259,8 @@ class OCRAdapter:
                 "Det.engine_type": EngineType.ONNXRUNTIME,
                 "Det.model_type": ModelType.MEDIUM,
                 "Det.ocr_version": OCRVersion.PPOCRV6,
+                "Det.box_thresh": _DETECTION_BOX_THRESHOLD,
+                "Det.thresh": _DETECTION_THRESHOLD,
                 "Rec.engine_type": EngineType.ONNXRUNTIME,
                 "Rec.model_type": ModelType.MEDIUM,
                 "Rec.ocr_version": OCRVersion.PPOCRV6,
@@ -307,22 +315,32 @@ class OCRAdapter:
         return predictor
 
     def _image_size(self, result: Any, image_input: bytes | str | Path) -> tuple[int, int]:
-        image = getattr(result, "img", None)
-        shape = getattr(image, "shape", None)
-        if shape is not None and len(shape) >= 2:
-            return int(shape[1]), int(shape[0])
+        """Return the pixel size that the returned boxes live in.
 
+        ``result.img`` is the frame *after* RapidOCR preprocessing, which scales
+        any photo whose longest side exceeds ``Global.max_side_len`` (2000 px by
+        default) down to that limit. Detected boxes are mapped back to the
+        original pixels, so using the preprocessed shape clamps them to the
+        smaller size and drops every box in the right/bottom half of a phone
+        photo. Read the original size from the input instead.
+        """
         try:
-            from PIL import Image
+            from PIL import Image, ImageOps
 
             if isinstance(image_input, (bytes, bytearray)):
                 with Image.open(io.BytesIO(image_input)) as pil_img:
                     return pil_img.size
             if isinstance(image_input, (str, Path)):
                 with Image.open(image_input) as pil_img:
-                    return pil_img.size
+                    # RapidOCR rotates path inputs by EXIF before detecting.
+                    return ImageOps.exif_transpose(pil_img).size
         except Exception:
             logger.debug("Could not resolve image size for OCR output", exc_info=True)
+
+        image = getattr(result, "img", None)
+        shape = getattr(image, "shape", None)
+        if shape is not None and len(shape) >= 2:
+            return int(shape[1]), int(shape[0])
         return 0, 0
 
     def _run_engine(self, image_input: bytes | str | Path, *, use_rec: bool = True) -> Any:

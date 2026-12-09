@@ -13,6 +13,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { cameraColors } from '../theme/colors';
 import ThemedText from '../theme/ThemedText';
 import TranslatedTextOverlay from './TranslatedTextOverlay';
+import { buildWholeImageOverlay } from '../utils/ocrOverlay';
 import { s, vs, ms } from '../utils/scale';
 
 /** Chiều cao tối đa vùng ảnh để thẻ kết quả không chiếm hết màn hình. */
@@ -25,12 +26,14 @@ interface Props {
 }
 
 /**
- * Thẻ kết quả dạng ảnh: ảnh đã chụp + bản dịch phủ đúng vị trí từng vùng chữ.
+ * Thẻ kết quả dạng ảnh: ảnh đã chụp + một khung bản dịch phủ toàn ảnh.
  * Dùng ở màn Dịch khi người dùng chọn kết quả quét ảnh = "Ảnh".
  */
 export default function ImageResultCard({ image, onShowText }: Props) {
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
+  // One box for the whole photo instead of one chip per recognized line.
+  const wholeImageLine = buildWholeImageOverlay(image);
 
   const ratio =
     image.imageWidth > 0 && image.imageHeight > 0
@@ -78,13 +81,15 @@ export default function ImageResultCard({ image, onShowText }: Props) {
           style={StyleSheet.absoluteFill}
           resizeMode="contain"
         />
-        <TranslatedTextOverlay
-          lines={image.blocks.length > 0 ? image.blocks : image.lines}
-          imageWidth={image.imageWidth}
-          imageHeight={image.imageHeight}
-          containerWidth={width}
-          containerHeight={height}
-        />
+        {wholeImageLine ? (
+          <TranslatedTextOverlay
+            lines={[wholeImageLine]}
+            imageWidth={image.imageWidth}
+            imageHeight={image.imageHeight}
+            containerWidth={width}
+            containerHeight={height}
+          />
+        ) : null}
       </View>
     </View>
   );

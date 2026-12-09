@@ -4,7 +4,10 @@ from __future__ import annotations
 import io
 import unicodedata
 
+import pytest
 from app.models.ocr_adapter import (
+    _DETECTION_BOX_THRESHOLD,
+    _DETECTION_THRESHOLD,
     _resolve_model_root_dir,
     build_text_boxes,
     build_text_regions,
@@ -133,6 +136,48 @@ def test_build_text_regions_keeps_alignment_when_box_is_invalid():
 
     assert len(regions) == 1
     assert regions[0]["text"] == "kept"
+
+
+def test_image_size_uses_original_photo_dimensions_when_rapidocr_downscales():
+    """A phone photo larger than max_side_len must keep its real pixel size.
+
+    RapidOCR downscales the frame it detects on (max side 2000 px by default)
+    and maps the boxes back to the original pixels. ``result.img`` holds the
+    downscaled frame, so returning its shape clamped and dropped regions in the
+    right/bottom half of the photo — the camera path returned no text at all.
+    """
+    img = Image.new("RGB", (3024, 4032), color=(255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+
+    class _DownscaledResult:
+        img = type("Img", (), {"shape": (1984, 1504, 3)})()
+
+    assert get_ocr_adapter()._image_size(
+        _DownscaledResult(), buf.getvalue()
+    ) == (3024, 4032)
+
+
+def test_create_engine_keeps_small_text_above_the_detection_threshold(monkeypatch):
+    """The engine must not fall back to the 0.5/0.3 defaults that drop print.
+
+    A phone photo of a page carries small or low-contrast text: with the
+    defaults a 12 px page produced no box at all and only 1 of 8 lines at
+    14 px, so lines silently disappeared from the result.
+    """
+    rapidocr = pytest.importorskip("rapidocr")
+    captured: dict[str, object] = {}
+
+    class _RecordingRapidOCR:
+        def __init__(self, params=None):
+            captured.update(params or {})
+
+    monkeypatch.setattr(rapidocr, "RapidOCR", _RecordingRapidOCR)
+
+    get_ocr_adapter()._create_engine()
+
+    assert captured["Det.box_thresh"] == _DETECTION_BOX_THRESHOLD
+    assert captured["Det.thresh"] == _DETECTION_THRESHOLD
 
 
 def test_ocr_adapter_extract_sample_menu():

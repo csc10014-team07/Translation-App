@@ -5,8 +5,11 @@ import { cameraColors } from '../theme/colors';
 import { getOcrBoxLayout } from '../utils/ocrBox';
 import { s } from '../utils/scale';
 
+/** Only the geometry is drawn, so a line or a whole-image region works too. */
+type BoxLike = Pick<OCRBox, 'points' | 'left' | 'top' | 'right' | 'bottom'>;
+
 interface Props {
-  boxes: OCRBox[];
+  boxes: BoxLike[];
   imageWidth: number;
   imageHeight: number;
   containerWidth: number;
