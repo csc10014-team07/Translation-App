@@ -48,6 +48,12 @@ class Settings(BaseSettings):
     PHOASR_LOCAL_DIR: str = "./models/phoasr"
     GEMMA_GGUF_PATH: str = "./models/gemma/translategemma-4b-it.Q5_K_M.gguf"
     RAPIDOCR_MODEL_DIR: str = "./models/rapidocr"
+    # VietOCR vgg_transformer weights for Vietnamese lines; PP-OCRv6 keeps only
+    # detection for Vietnamese images because its vocabulary lacks tone marks.
+    VIETOCR_MODEL_DIR: str = "./models/vietocr"
+    # Set to false to force PP-OCRv6 recognition for Vietnamese as well (its
+    # vocabulary lacks 44 of the 67 letters, so tone marks are lost).
+    VIETOCR_ENABLED: bool = True
 
     # ── Compute device ─────────────────────────────────────────────────────
     DEVICE: str = "cuda"

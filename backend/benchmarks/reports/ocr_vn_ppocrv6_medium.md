@@ -7,6 +7,10 @@
 - **Cách đo**: ảnh tổng hợp vẽ bằng Pillow (5 cấu hình font/cỡ/màu nền × 10 câu
   tiếng Việt có đủ dấu), chạy `OCRAdapter.extract_text_regions` thật rồi so với
   ground truth. Không dùng LLM.
+- **Lưu ý về ảnh đo**: các ảnh ở mục "Kết quả" bên dưới chỉ cao 88 px, tức là cạnh
+  ngắn < 736 px nên detector **phóng to ảnh ~5×** và tách một dòng thành nhiều box
+  chồng lấn. Điều này làm chữ bị lặp (`Quán cà p` + `phê s` + `sữa đá`). Số liệu ở
+  mục cuối ("VietOCR cho tiếng Việt") đo lại ở kích thước ảnh điện thoại thật.
 
 ## Vì sao chữ tiếng Việt bị mất dấu
 
@@ -70,7 +74,54 @@ Thời gian trên **chưa gồm** dịch TranslateGemma và render.
 ## Kết luận
 
 PP-OCRv6 medium **không đọc được tiếng Việt có dấu** ở mức dùng được cho văn bản
-hiển thị. Nếu cần chữ tiếng Việt đúng, phải dùng recognizer được train cho tiếng
-Việt (ví dụ VietOCR/PaddleOCR `vi`), không thể vá bằng hậu xử lý. Bước khôi phục
-dấu hiện tại chỉ là phương án giảm thiểu cho luồng dịch ảnh sang ngôn ngữ khác,
-nơi bản dịch (không phải chữ OCR) mới là thứ người dùng đọc.
+hiển thị: vocabulary của model thiếu 44/67 chữ, không thể vá bằng hậu xử lý. Vì
+vậy luồng tiếng Việt giữ PP-OCRv6 để **dò box** và dùng **VietOCR** để **đọc chữ**
+(xem mục tiếp theo), còn các ngôn ngữ khác vẫn đọc bằng PP-OCRv6.
+
+## VietOCR cho tiếng Việt (đo lại ở kích thước thật)
+
+- **Ngày đo**: 2026-12-10
+- **Model**: PP-OCRv6 det medium (box) + `vgg_transformer.pth` (145 MiB,
+  `brianhuster/VietnameseOCR`) của VietOCR qua `vietocr==0.3.13`, torch 2.15 CPU
+- **Cách đo**: đúng 50 ảnh như trên nhưng vẽ ở kích thước ảnh điện thoại
+  (1600×1000 … 2200×1400, font 60–110 px), chạy thật
+  `OCRAdapter.extract_text_regions(..., language_hint="vi")`
+
+| Chỉ số | Kết quả |
+| :--- | ---: |
+| Khớp tuyệt đối với ground truth | **42/50 (84%)** |
+| Đúng phần chữ cái, chỉ sai dấu/hoa-thường | **48/50 (96%)** |
+| Guard `_is_restore_only` chấp nhận bản đúng | 50/50 (100%) |
+| Detector trả đúng 1 box/dòng | 50/50 |
+| OCR trả rỗng | 0/50 |
+
+8 ảnh sai còn lại:
+
+```
+Trường đại học Bách khoa Hà Nội -> Trường đại học bách khoa hà nội   (5 ảnh: mất hoa)
+Bánh mì thịt nướng              -> Bánh mì thịt nương               (mất chữ "g")
+Mở cửa 8:00 - 22:00             -> Mở cửa 8:00 22:00                (mất dấu "-")
+Mở cửa 8:00 - 22:00             -> Mở cửa 8:00-22:00                (mất khoảng trắng)
+```
+
+Nghĩa là phần **dấu tiếng Việt đã đúng**; lỗi còn lại là hoa/thường, một chữ cái
+bị rơi, và khoảng trắng — đúng loại lỗi mà bước khôi phục bằng LLM sửa được.
+
+### Tốc độ
+
+| Việc | Thời gian |
+| :--- | ---: |
+| Nạp VietOCR lần đầu (torch + weights) | 4.5 s |
+| VietOCR đọc 1 dòng | ~0.19 s |
+| PP-OCRv6 det, ảnh 2000×1300, 5 dòng | ~10 s |
+
+VietOCR chạy CPU, **0 MB VRAM**. Chi phí thời gian chủ yếu vẫn là detector.
+
+### Box chồng lấn ở ảnh nhỏ
+
+Ảnh có cạnh ngắn < 736 px bị detector phóng to và tách dòng, nên
+`merge_same_line_boxes` gộp các box cùng dòng mà chồng nhau theo trục x trước khi
+đọc. Kiểm chứng thật: ảnh 420×90 cho 3 box chồng lấn (đọc riêng sẽ ra
+`Quán cà p phê s sữa đá`), sau khi gộp còn 1 box và đọc đúng
+`Quán cà phê sữa đá`.
+

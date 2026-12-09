@@ -1,6 +1,6 @@
 # Context-Aware Multimodal Translation System
 
-An end-to-end AI translation platform featuring Vietnamese speech recognition (PhoASR), two-stage image OCR translation (RapidOCR + TranslateGemma), hybrid TTS speech synthesis with CPU voice cloning (Pocket TTS / Edge-TTS), and real-time streaming WebSockets over a Tailscale Funnel to a cross-platform mobile app (React Native Expo).
+An end-to-end AI translation platform featuring Vietnamese speech recognition (PhoASR), two-stage image OCR translation (PP-OCRv6 + VietOCR + TranslateGemma), hybrid TTS speech synthesis with CPU voice cloning (Pocket TTS / Edge-TTS), and real-time streaming WebSockets over a Tailscale Funnel to a cross-platform mobile app (React Native Expo).
 
 > **Note**: Edge-TTS sends text to Microsoft's cloud service for synthesis. Tailscale Funnel routes remote traffic through Tailscale's network.
 
@@ -29,7 +29,7 @@ graph TD
         subgraph Pipelines ["Inference Pipelines"]
             ASR["Vietnamese ASR<br/>(PhoASR / VinAI)"]
             LLM["Context-Aware Translation<br/>(TranslateGemma-2B-Q4_K_M)"]
-            OCR["Two-Stage Vision OCR<br/>(RapidOCR + LLM)"]
+            OCR["Two-Stage Vision OCR<br/>(PP-OCRv6 + VietOCR + LLM)"]
             TTS["Hybrid Speech Synthesis<br/>(Pocket TTS Clone / Edge-TTS)"]
             Stream["Real-Time VAD Streaming<br/>(/ws/stream)"]
         end
@@ -93,6 +93,9 @@ bash setup-wizard.sh
    source venv/bin/activate  # Linux/macOS
    # or: venv\Scripts\activate  # Windows
    pip install -r requirements.txt
+   # Vietnamese OCR: the package pins Pillow 10, which conflicts with the
+   # Pillow 13 pinned above, so it is installed on its own.
+   pip install --no-deps vietocr==0.3.13
    ```
 
 3. **Download models** (from the repository root):
@@ -102,8 +105,10 @@ bash setup-wizard.sh
    - PhoASR: `Qualcomm-AI-Research/PhoASR-whisper-small` -> `./models/phoasr`
    - TranslateGemma: `translategemma-4b-it.Q5_K_M.gguf` -> `./models/gemma/`
    - RapidOCR: PP-OCRv6 medium ONNX det/rec + PP-OCRv4 cls -> `./models/rapidocr`
+   - VietOCR: `vgg_transformer.pth` (Vietnamese recognition) -> `./models/vietocr`
    - Pocket TTS: optional, use `--tts-languages english` (or `all`)
-   - Set `GEMMA_GGUF_PATH`, `PHOASR_LOCAL_DIR` and `RAPIDOCR_MODEL_DIR` in `.env` if using non-default paths.
+   - Set `GEMMA_GGUF_PATH`, `PHOASR_LOCAL_DIR`, `RAPIDOCR_MODEL_DIR` and
+     `VIETOCR_MODEL_DIR` in `.env` if using non-default paths.
 
 4. **Configure environment variables** (see `.env.example`):
    ```bash
@@ -203,7 +208,7 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 | Feature | How It Works | Backend Seam |
 | :--- | :--- | :--- |
 | **Speech Translation (ASR)** | Hold the microphone button to record Vietnamese speech; PhoASR converts speech into Vietnamese text. | `POST /api/asr` |
-| **Camera / Photo Translation** | Take a photo of signs, menus, or documents; RapidOCR extracts text blocks and feeds them into TranslateGemma. | `POST /api/ocr` |
+| **Camera / Photo Translation** | Take a photo of signs, menus, or documents; PP-OCRv6 detects the lines, VietOCR reads Vietnamese text, and TranslateGemma translates it. | `POST /api/ocr` |
 | **Context Steered Translation** | Choose context presets (Medical, Daily, Tech) or type custom context to steer translations. | `POST /api/translate` |
 | **Voice Cloning & TTS** | Record a 5-second reference sample to clone your voice for translated audio playback via Pocket TTS. | `POST /api/tts` |
 | **Real-Time Streaming** | Live microphone streaming with speech pause detection and progressive token generation. | `WebSocket /ws/stream` |
@@ -215,7 +220,8 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 - `GET /health`: Core health probe reporting device status and allocated GPU VRAM.
 - `POST /api/translate`: Context-aware text translation with multi-tier fallback.
 - `POST /api/asr`: Vietnamese speech-to-text multipart audio endpoint.
-- `POST /api/ocr`: PP-OCRv6 (medium) text extraction, contextual translation, and a
+- `POST /api/ocr`: PP-OCRv6 (medium) detection with language-routed recognition
+  (VietOCR for Vietnamese, PP-OCRv6 otherwise), contextual translation, and a
   translated image (source text inpainted out, translation rendered in place).
 - `POST /api/tts`: Hybrid speech synthesis and CPU voice cloning.
 - `WebSocket /ws/stream`: Bi-directional real-time speech and token streaming.

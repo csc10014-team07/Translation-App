@@ -7,6 +7,7 @@ Downloads the required model weights into local storage / cache:
 2. TranslateGemma 4B GGUF (Q5_K_M) -> models/gemma/translategemma-4b-it.Q5_K_M.gguf
 3. Pocket TTS (multi-language checkpoints) -> Hugging Face cache (~/.cache/huggingface/hub/)
 4. RapidOCR PP-OCRv6 medium det/rec (ONNX) -> models/rapidocr
+5. VietOCR vgg_transformer (Vietnamese recognition) -> models/vietocr
 """
 import argparse
 import shutil
@@ -14,6 +15,8 @@ import sys
 from pathlib import Path
 
 PHOASR_MODEL_ID = "Qualcomm-AI-Research/PhoASR-whisper-small"
+VIETOCR_REPO_ID = "brianhuster/VietnameseOCR"
+VIETOCR_FILENAME = "vgg_transformer.pth"
 
 try:
     from huggingface_hub import hf_hub_download, snapshot_download
@@ -40,7 +43,7 @@ def download_phoasr(target_dir: Path) -> None:
     """Download the PhoASR Whisper model snapshot into ``target_dir``."""
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n[1/4] Downloading PhoASR ({PHOASR_MODEL_ID}) to {target_dir}...")
+    print(f"\n[1/5] Downloading PhoASR ({PHOASR_MODEL_ID}) to {target_dir}...")
     try:
         snapshot_download(
             repo_id=PHOASR_MODEL_ID,
@@ -63,7 +66,7 @@ def download_gemma_gguf(target_file: Path) -> None:
     target_dir = target_file.parent
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n[2/4] Downloading TranslateGemma 4B GGUF ({filename}) from {repo_id}...")
+    print(f"\n[2/5] Downloading TranslateGemma 4B GGUF ({filename}) from {repo_id}...")
     if target_file.exists() and target_file.stat().st_size > 1024 * 1024 * 100:
         print(f"File already exists: {target_file} ({target_file.stat().st_size / (1024*1024):.1f} MB)")
         return
@@ -89,7 +92,7 @@ def download_gemma_gguf(target_file: Path) -> None:
 
 def download_pocket_tts(languages: list[str]) -> None:
     """Pre-download Pocket TTS model checkpoints into local cache for specified languages."""
-    print(f"\n[3/4] Pre-downloading Pocket TTS models for languages: {', '.join(languages)}...")
+    print(f"\n[3/5] Pre-downloading Pocket TTS models for languages: {', '.join(languages)}...")
     try:
         from pocket_tts import TTSModel
     except ImportError:
@@ -119,7 +122,7 @@ def download_pocket_tts(languages: list[str]) -> None:
 def download_rapidocr(target_dir: Path) -> None:
     """Pre-download the RapidOCR PP-OCRv6 medium ONNX models."""
     target_dir.mkdir(parents=True, exist_ok=True)
-    print(f"\n[4/4] Downloading RapidOCR PP-OCRv6 medium models to {target_dir}...")
+    print(f"\n[4/5] Downloading RapidOCR PP-OCRv6 medium models to {target_dir}...")
     try:
         from rapidocr.inference_engine.base import FileInfo
         from rapidocr.utils.download_models import download_task
@@ -158,6 +161,39 @@ def download_rapidocr(target_dir: Path) -> None:
         )
 
 
+def download_vietocr(target_dir: Path) -> None:
+    """Download the VietOCR ``vgg_transformer`` weights used for Vietnamese lines."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target_file = target_dir / VIETOCR_FILENAME
+
+    print(f"\n[5/5] Downloading VietOCR ({VIETOCR_FILENAME}) from {VIETOCR_REPO_ID}...")
+    if target_file.exists() and target_file.stat().st_size > 1024 * 1024 * 100:
+        print(
+            f"File already exists: {target_file} "
+            f"({target_file.stat().st_size / (1024 * 1024):.1f} MB)"
+        )
+        return
+
+    try:
+        downloaded_path = hf_hub_download(
+            repo_id=VIETOCR_REPO_ID,
+            filename=VIETOCR_FILENAME,
+            local_dir=str(target_dir),
+        )
+        downloaded = Path(downloaded_path)
+        if downloaded.resolve() != target_file.resolve():
+            shutil.move(str(downloaded), str(target_file))
+        print(f"VietOCR ready at: {target_file}")
+    except Exception as exc:
+        print(
+            f"Failed to auto-download VietOCR: {exc}\n"
+            "Vietnamese lines will keep PP-OCRv6 text (tone marks lost) until the "
+            "weights are in place. Download manually from:\n"
+            f"  https://huggingface.co/{VIETOCR_REPO_ID}/resolve/main/{VIETOCR_FILENAME}\n"
+            f"and save it as: {target_file}"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Download AI models for Translation App")
     parser.add_argument(
@@ -187,6 +223,11 @@ def main() -> None:
         help="Skip downloading the RapidOCR PP-OCRv6 models",
     )
     parser.add_argument(
+        "--skip-vietocr",
+        action="store_true",
+        help="Skip downloading the VietOCR Vietnamese recognition weights",
+    )
+    parser.add_argument(
         "--tts-languages",
         nargs="+",
         default=["english"],
@@ -204,6 +245,7 @@ def main() -> None:
     gemma_file = base_dir / "gemma" / "translategemma-4b-it.Q5_K_M.gguf"
     phoasr_dir = base_dir / "phoasr"
     rapidocr_dir = base_dir / "rapidocr"
+    vietocr_dir = base_dir / "vietocr"
 
     if not args.skip_phoasr:
         download_phoasr(phoasr_dir)
@@ -220,6 +262,9 @@ def main() -> None:
 
     if not args.skip_ocr:
         download_rapidocr(rapidocr_dir)
+
+    if not args.skip_vietocr:
+        download_vietocr(vietocr_dir)
 
     print("\n[Done] All requested models downloaded or configured successfully.")
 

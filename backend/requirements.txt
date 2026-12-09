@@ -21,3 +21,10 @@ edge-tts==7.3.1
 pocket-tts==4.0.1
 rapidocr==3.10.0
 onnxruntime==1.31.1
+# Vietnamese line recognition (VietOCR). The `vietocr` package itself is
+# installed separately without dependencies because it pins Pillow 10.2.0:
+#     pip install --no-deps vietocr==0.3.13
+# These three are the only packages its inference path imports.
+torchvision==0.29.2
+einops==0.8.2
+gdown==6.5.2

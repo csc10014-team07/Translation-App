@@ -1,17 +1,25 @@
-"""OCR Adapter: PP-OCRv6 (medium) detection + recognition on ONNX Runtime.
+"""OCR Adapter: PP-OCRv6 (medium) detection, VietOCR for Vietnamese lines.
 
 RapidOCR converts the PaddleOCR PP-OCRv6 models to ONNX and runs them through
-ONNX Runtime on the CPU, so OCR never consumes GPU VRAM. A single multilingual
-recognizer reads every supported script: Latin (including Vietnamese), Chinese
-and Japanese.
+ONNX Runtime on the CPU, so OCR never consumes GPU VRAM. Detection is always
+PP-OCRv6 medium.
 
-The PP-OCRv6 vocabulary is embedded in the ONNX model and holds only 23 of the
-67 Vietnamese letters: every ``hỏi``/``ngã``/``nặng`` form is missing, along
-with many circumflex and hook forms (``ế``, ``ộ``, ``ữ``, ``ờ``). Recognition
-therefore loses marks and can even drop the accented letter itself
-(``người`` -> ``ngưi``). ``TranslationAdapter.restore_vietnamese_diacritics``
-repairs the spelling from context before translation; see
-``app/api/routes/ocr.py``.
+Recognition is routed by language. The PP-OCRv6 vocabulary is embedded in the
+ONNX model and holds only 23 of the 67 Vietnamese letters: every
+``hỏi``/``ngã``/``nặng`` form is missing, along with many circumflex and hook
+forms (``ế``, ``ộ``, ``ữ``, ``ờ``), so Vietnamese lines lose marks and even whole
+letters (``người`` -> ``ngưi``). When the caller states the source is Vietnamese,
+the PP-OCRv6 boxes are read by VietOCR's ``vgg_transformer`` instead, whose
+dictionary covers all 67 letters. Every other language keeps PP-OCRv6
+recognition, which reads Latin, Chinese and Japanese with one model.
+
+VietOCR is optional: when the package or its weights are missing, the adapter
+logs once and keeps PP-OCRv6 text for Vietnamese too. ``TranslationAdapter.
+restore_vietnamese_diacritics`` then repairs the spelling from context before
+translation; see ``app/api/routes/ocr.py``.
+
+Known limitation: the VietOCR path does not apply the PP-OCRv6 angle classifier,
+so a line rendered upside down in the photo is read as-is.
 """
 from __future__ import annotations
 
@@ -213,12 +221,14 @@ def _split_engine_result(result: Any) -> tuple[list[Any], list[str], Any]:
 
 
 class OCRAdapter:
-    """PP-OCRv6 medium detection and recognition on CPU."""
+    """PP-OCRv6 medium detection, with VietOCR reading Vietnamese lines."""
 
-    def __init__(self) -> None:
+    def __init__(self, vietnamese_recognizer: Any = None) -> None:
         self._engine: Any = None
         self._legacy_engine: bool = False
         self._lock = threading.Lock()
+        self._vietnamese_recognizer = vietnamese_recognizer
+        self._vietnamese_disabled: bool = not settings.VIETOCR_ENABLED
 
     def _create_engine(self) -> Any:
         """Create a RapidOCR engine with the PP-OCRv6 medium det/rec models."""
@@ -255,7 +265,12 @@ class OCRAdapter:
             return RapidOCR()
 
     def load(self) -> None:
-        """Load the RapidOCR engine (lazy models on first inference)."""
+        """Load the RapidOCR engine (lazy models on first inference).
+
+        VietOCR is loaded on the first Vietnamese request instead, so an
+        installation that never sees Vietnamese does not pay for importing
+        torch or loading its 145 MiB of weights.
+        """
         if self._engine is None:
             try:
                 self._engine = self._create_engine()
@@ -263,6 +278,23 @@ class OCRAdapter:
             except ImportError:
                 logger.error("rapidocr is not installed.")
                 self._engine = None
+
+    def _vietnamese_predictor(self) -> Any:
+        """Return the VietOCR predictor, or ``None`` when it cannot be used.
+
+        Resolved once: a missing package or weights file disables the Vietnamese
+        recognizer for the process instead of retrying on every request.
+        """
+        if self._vietnamese_disabled:
+            return None
+        if self._vietnamese_recognizer is None:
+            from app.models.vietnamese_ocr_adapter import get_vietnamese_ocr_adapter
+
+            self._vietnamese_recognizer = get_vietnamese_ocr_adapter()
+        predictor = self._vietnamese_recognizer.load()
+        if predictor is None:
+            self._vietnamese_disabled = True
+        return predictor
 
     def _image_size(self, result: Any, image_input: bytes | str | Path) -> tuple[int, int]:
         image = getattr(result, "img", None)
@@ -283,15 +315,20 @@ class OCRAdapter:
             logger.debug("Could not resolve image size for OCR output", exc_info=True)
         return 0, 0
 
-    def _run_engine(self, image_input: bytes | str | Path) -> Any:
-        """Run RapidOCR on one image with detection, angle classification and recognition."""
+    def _run_engine(self, image_input: bytes | str | Path, *, use_rec: bool = True) -> Any:
+        """Run RapidOCR on one image with detection, angle classification and recognition.
+
+        ``use_rec=False`` stops after detection, which is what the Vietnamese path
+        needs: the boxes come from PP-OCRv6, the text from VietOCR. The legacy
+        engine cannot skip recognition, so it always runs in full.
+        """
         if self._legacy_engine:
             return self._engine(image_input)
         return self._engine(
             image_input,
             use_det=True,
             use_cls=True,
-            use_rec=True,
+            use_rec=use_rec,
         )
 
     def extract_text_regions(
@@ -301,23 +338,26 @@ class OCRAdapter:
 
         Args:
             image_input: Image bytes or a path.
-            language_hint: Kept for API compatibility. The PP-OCRv6 recognizer
-                is multilingual, so one model reads every supported script.
+            language_hint: Source language chosen by the caller. ``vi`` routes
+                recognition to VietOCR (PP-OCRv6 still finds the boxes); any
+                other value, or ``None``, keeps PP-OCRv6 recognition.
 
         Returns:
             Tuple of (full_text, detected_language, regions). Each region holds
             the recognized ``text`` plus its four-corner box and bounds.
         """
-        del language_hint
         self.load()
         if self._engine is None:
             raise RuntimeError(
                 "RapidOCR engine is not available. Please verify rapidocr is installed."
             )
 
+        wants_vietnamese = (language_hint or "").strip().lower().startswith("vi")
+        use_vietnamese = wants_vietnamese and self._vietnamese_predictor() is not None
+
         with self._lock:
             try:
-                result = self._run_engine(image_input)
+                result = self._run_engine(image_input, use_rec=not use_vietnamese)
             except Exception as exc:
                 raise RuntimeError(f"RapidOCR inference failed: {exc}") from exc
             raw_boxes, texts, result_obj = _split_engine_result(result)
@@ -325,12 +365,56 @@ class OCRAdapter:
         if not raw_boxes:
             return "", "en", []
 
-        texts = [normalize_ocr_text(text) for text in texts]
         image_width, image_height = self._image_size(result_obj, image_input)
+        if use_vietnamese:
+            merged_boxes, vietnamese_texts = self._read_vietnamese_lines(
+                image_input, raw_boxes
+            )
+            if vietnamese_texts is not None:
+                raw_boxes, texts = merged_boxes, vietnamese_texts
+                language = "vi"
+            else:
+                # VietOCR gave up mid-request; fall back to PP-OCRv6 text.
+                raw_boxes, texts, language = self._recognize_with_ppocrv6(
+                    image_input, raw_boxes
+                )
+        else:
+            language = ""
+
+        texts = [normalize_ocr_text(text) for text in texts]
         regions = build_text_regions(raw_boxes, texts, image_width, image_height)
         full_text = " ".join(region["text"] for region in regions if region["text"]).strip()
-        language = detect_language(full_text)
-        return full_text, language, regions
+        return full_text, language or detect_language(full_text), regions
+
+    def _recognize_with_ppocrv6(
+        self, image_input: bytes | str | Path, raw_boxes: list[Any]
+    ) -> tuple[list[Any], list[str], str]:
+        """Read detections again with PP-OCRv6 recognition (degraded path)."""
+        with self._lock:
+            try:
+                result = self._run_engine(image_input)
+            except Exception as exc:
+                raise RuntimeError(f"RapidOCR inference failed: {exc}") from exc
+            boxes, texts, _ = _split_engine_result(result)
+        # Detection is deterministic, so keep the original boxes when the rerun
+        # finds nothing new; only the text is needed here.
+        return (boxes or raw_boxes), texts, ""
+
+    def _read_vietnamese_lines(
+        self, image_input: bytes | str | Path, raw_boxes: list[Any]
+    ) -> tuple[list[Any], list[str] | None]:
+        """Read every detected line with VietOCR, merging split line boxes."""
+        from app.models.vietnamese_ocr_adapter import merge_same_line_boxes
+
+        recognizer = self._vietnamese_recognizer
+        if recognizer is None:
+            return raw_boxes, None
+        merged_boxes = merge_same_line_boxes(raw_boxes)
+        texts = recognizer.recognize(image_input, merged_boxes)
+        if texts is None:
+            self._vietnamese_disabled = True
+            return raw_boxes, None
+        return merged_boxes, texts
 
     def extract_text(
         self, image_input: bytes | str | Path

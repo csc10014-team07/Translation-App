@@ -5,9 +5,12 @@ import io
 from base64 import b64decode
 from unittest.mock import patch
 
+import pytest
 from app.api.deps import dep_model_manager
+from app.core.config import settings
 from app.main import app
-from PIL import Image, ImageDraw
+from app.models.vietnamese_ocr_adapter import resolve_vietocr_weights
+from PIL import Image, ImageDraw, ImageFont
 from starlette.testclient import TestClient
 
 client = TestClient(app)
@@ -58,6 +61,45 @@ def test_ocr_two_stage_vietnamese_menu():
     with Image.open(io.BytesIO(rendered)) as translated:
         assert translated.format == "PNG"
         assert translated.size == (body["image_width"], body["image_height"])
+
+
+def _vietnamese_font(size: int) -> ImageFont.FreeTypeFont:
+    """Return a font that can draw Vietnamese text, or skip the test."""
+    for name in ("arial.ttf", "DejaVuSans.ttf", "segoeui.ttf", "times.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    pytest.skip("no Unicode font available for Vietnamese text")
+
+
+@pytest.mark.skipif(
+    not resolve_vietocr_weights(settings.VIETOCR_MODEL_DIR).is_file(),
+    reason="VietOCR weights not downloaded (run backend/scripts/download_models.py)",
+)
+def test_ocr_vietnamese_source_is_read_with_diacritics():
+    """source_language=vi must reach VietOCR: PP-OCRv6 alone loses the marks."""
+    image = Image.new("RGB", (2000, 900), color=(255, 255, 255))
+    ImageDraw.Draw(image).text(
+        (80, 380), "Trường đại học Bách khoa Hà Nội", fill=(0, 0, 0), font=_vietnamese_font(90)
+    )
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+
+    files = {"image": ("sign.png", buffer.getvalue(), "image/png")}
+    data = {"source_language": "vi", "target_language": "en"}
+    resp = client.post("/api/ocr", files=files, data=data)
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    # VietOCR returns the marks; the one thing PP-OCRv6 cannot do. Case is not
+    # asserted: the released weights sometimes lowercase the middle of a line
+    # ("bách khoa hà nội"), which the diacritic-restore stage is left to fix.
+    extracted = body["extracted_text"].lower()
+    assert "trường" in extracted
+    assert "hà nội" in extracted
+    assert "bách khoa" in extracted
+    assert body["detected_language"] == "vi"
 
 
 def test_ocr_two_stage_english_notice():

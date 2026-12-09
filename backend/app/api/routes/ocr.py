@@ -114,14 +114,15 @@ async def ocr_image(
             detail=f"Invalid or corrupted image: {exc}",
         ) from exc
 
-    # ── 4. Stage 1: RapidOCR extraction on CPU ─────────────────────────────
+    # ── 4. Stage 1: PP-OCRv6 detection + language-routed recognition ────────
     ocr_started = time.monotonic()
     try:
         ocr = await manager.get_ocr()
         extract_regions = getattr(ocr, "extract_text_regions", None)
         if extract_regions is not None:
-            # One multilingual PP-OCRv6 recognizer reads every script; the hint
-            # is still forwarded for adapters that use it.
+            # PP-OCRv6 always finds the boxes; the hint decides who reads them:
+            # VietOCR for Vietnamese (PP-OCRv6 lacks 44 of the 67 letters),
+            # PP-OCRv6 for every other language.
             extracted_text, detected_lang, regions = await asyncio.get_event_loop().run_in_executor(
                 None,
                 lambda: _extract_regions(extract_regions, image_bytes, source_language),
@@ -157,7 +158,9 @@ async def ocr_image(
     # Use explicit source_language if provided, otherwise use detected language
     resolved_source = (source_language or "").strip() or detected_lang
 
-    # ── 5. Restore Vietnamese diacritics the PP-OCRv6 dictionary cannot emit ─
+    # ── 5. Restore Vietnamese diacritics the recognizer may still have lost ─
+    # VietOCR usually returns the marks already; this stays as the fallback for
+    # installations without its weights (and fixes case the recognizer dropped).
     if regions and resolved_source.lower() == "vi":
         try:
             translation = await manager.get_translation()
