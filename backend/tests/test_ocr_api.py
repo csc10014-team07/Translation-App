@@ -1,7 +1,8 @@
-"""Integration tests for Seam 1: POST /api/ocr Two-Stage Multimodal Image Translation."""
+"""Integration tests for Seam 1: POST /api/ocr (PP-OCRv6 image translation pipeline)."""
 from __future__ import annotations
 
 import io
+from base64 import b64decode
 from unittest.mock import patch
 
 from app.api.deps import dep_model_manager
@@ -51,6 +52,12 @@ def test_ocr_two_stage_vietnamese_menu():
     # Backward compatibility with mobile app
     assert "vietnamese_text" in body
     assert len(body["vietnamese_text"]) > 0
+    # Stage 3: the source text is inpainted out and the translation rendered in.
+    assert body["translated_image_format"] == "png"
+    rendered = b64decode(body["translated_image_base64"])
+    with Image.open(io.BytesIO(rendered)) as translated:
+        assert translated.format == "PNG"
+        assert translated.size == (body["image_width"], body["image_height"])
 
 
 def test_ocr_two_stage_english_notice():

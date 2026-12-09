@@ -87,6 +87,18 @@ class OCRResponse(BaseModel):
         default=0.0,
         description="Total processing latency in milliseconds.",
     )
+    translated_image_base64: str = Field(
+        default="",
+        description=(
+            "PNG of the source image with the original text inpainted out and the "
+            "translation rendered in the same boxes, base64 encoded. Empty when "
+            "rendering is unavailable."
+        ),
+    )
+    translated_image_format: str = Field(
+        default="png",
+        description="Format of translated_image_base64.",
+    )
     vietnamese_text: str = Field(
         default="",
         description="Legacy field providing Vietnamese text for mobile client compatibility.",

@@ -72,6 +72,9 @@ export interface OCRResponse {
   image_width?: number;
   image_height?: number;
   elapsed_ms?: number;
+  /** Ảnh đã xoá chữ gốc và vẽ bản dịch tại chỗ (base64, không kèm tiền tố data URI). */
+  translated_image_base64?: string;
+  translated_image_format?: string;
 }
 
 export interface TranslateResponse {

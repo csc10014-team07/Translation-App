@@ -1,7 +1,12 @@
-"""OCR route — POST /api/ocr (Two-Stage Multimodal Image Translation)."""
+"""OCR route — POST /api/ocr (PP-OCRv6 image translation pipeline).
+
+Stages: PP-OCRv6 medium detection + recognition, Vietnamese diacritic restore,
+TranslateGemma translation, then inpainting + re-rendering of the translation.
+"""
 from __future__ import annotations
 
 import asyncio
+import base64
 import inspect
 import io
 import logging
@@ -14,6 +19,7 @@ from PIL import Image
 
 from app.api.deps import dep_model_manager
 from app.core.vram_monitor import vram_tracker
+from app.models.image_renderer import render_translated_image
 from app.models.manager import ModelManager
 from app.models.ocr_adapter import build_text_boxes
 from app.models.ocr_blocks import group_regions_into_blocks, split_block_translation
@@ -50,8 +56,9 @@ def _extract_regions(
     summary="Extract and translate text from an image",
     description=(
         "Upload an image file (PNG, JPEG, WebP, BMP, TIFF) to extract text regions "
-        "via RapidOCR on CPU (0MB VRAM), automatically detect the language, and "
-        "produce a context-aware translation via TranslateGemma."
+        "with PP-OCRv6 medium on CPU (0MB VRAM), automatically detect the language, "
+        "produce a context-aware translation via TranslateGemma, and return the "
+        "image with the source text inpainted out and the translation rendered in place."
     ),
 )
 async def ocr_image(
@@ -62,7 +69,7 @@ async def ocr_image(
     custom_context: str = Form(""),
     manager: ModelManager = Depends(dep_model_manager),  # noqa: B008
 ) -> OCRResponse:
-    """Run two-stage image translation: RapidOCR extraction + TranslateGemma context translation."""
+    """Run the PP-OCRv6 medium image translation pipeline."""
     t0 = time.monotonic()
 
     # ── 1. Validate file extension ─────────────────────────────────────────
@@ -113,8 +120,8 @@ async def ocr_image(
         ocr = await manager.get_ocr()
         extract_regions = getattr(ocr, "extract_text_regions", None)
         if extract_regions is not None:
-            # The hint selects the recognizer: the Vietnamese model covers
-            # tone marks, the RapidOCR dictionary does not.
+            # One multilingual PP-OCRv6 recognizer reads every script; the hint
+            # is still forwarded for adapters that use it.
             extracted_text, detected_lang, regions = await asyncio.get_event_loop().run_in_executor(
                 None,
                 lambda: _extract_regions(extract_regions, image_bytes, source_language),
@@ -142,15 +149,33 @@ async def ocr_image(
 
     ocr_ms = (time.monotonic() - ocr_started) * 1000
 
-    # ── 5. Stage 2: Context-Aware Translation ──────────────────────────────
     resolved_target = (target_language or "").strip()
     if not resolved_target:
         # Auto-resolve target language based on detected source language
         resolved_target = "en" if detected_lang.lower() == "vi" else "vi"
-    
+
     # Use explicit source_language if provided, otherwise use detected language
     resolved_source = (source_language or "").strip() or detected_lang
 
+    # ── 5. Restore Vietnamese diacritics the PP-OCRv6 dictionary cannot emit ─
+    if regions and resolved_source.lower() == "vi":
+        try:
+            translation = await manager.get_translation()
+            restore = getattr(translation, "restore_vietnamese_diacritics", None)
+            if restore is not None:
+                current_texts = [region.get("text", "").strip() for region in regions]
+                restored = await asyncio.get_event_loop().run_in_executor(
+                    None, restore, current_texts
+                )
+                for region, value in zip(regions, restored, strict=False):
+                    region["text"] = value
+                extracted_text = " ".join(
+                    region["text"] for region in regions if region["text"]
+                ).strip()
+        except Exception as exc:  # noqa: BLE001 - never lose OCR text
+            logger.warning("Vietnamese diacritic restore skipped: %s", exc)
+
+    # ── 6. Stage 2: Context-Aware Translation ──────────────────────────────
     translated_text = ""
     line_texts = [region.get("text", "").strip() for region in regions]
     translated_lines: list[str] = [""] * len(line_texts)
@@ -250,6 +275,21 @@ async def ocr_image(
         for block in blocks
     ]
 
+    # ── 7. Stage 3: inpaint the source text and render the translation ─────
+    translated_image_base64 = ""
+    if regions and any(translated_lines):
+        try:
+            rendered = await asyncio.get_event_loop().run_in_executor(
+                None,
+                lambda: render_translated_image(
+                    image_bytes, regions, translated_lines, resolved_target
+                ),
+            )
+            if rendered:
+                translated_image_base64 = base64.b64encode(rendered).decode("ascii")
+        except Exception as exc:  # noqa: BLE001 - the rendered image is optional
+            logger.warning("Translated image rendering skipped: %s", exc)
+
     # Determine backward-compatible vietnamese_text for mobile client
     if detected_lang.lower() == "vi":
         vietnamese_text = extracted_text
@@ -273,4 +313,6 @@ async def ocr_image(
         image_height=image_height,
         elapsed_ms=round(elapsed_ms, 2),
         vietnamese_text=vietnamese_text,
+        translated_image_base64=translated_image_base64,
+        translated_image_format="png",
     )
