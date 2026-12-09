@@ -187,6 +187,8 @@ export const strings = {
     imageTooLarge: 'Ảnh vượt quá 20 MB. Hãy chọn ảnh nhỏ hơn.',
     unsupportedFormat:
       'Định dạng ảnh chưa được hỗ trợ. Hãy dùng ảnh JPG, PNG hoặc WebP.',
+    imageInvalid: 'Ảnh không đọc được hoặc đã bị hỏng. Hãy chọn ảnh khác.',
+    serverError: 'Máy chủ gặp lỗi khi xử lý ảnh. Hãy thử lại sau.',
     serverBusy: 'Máy chủ nhận dạng đang bận. Hãy thử lại sau ít phút.',
     noTranslation: 'Chưa dịch được vùng chữ này.',
     translationUnavailable:

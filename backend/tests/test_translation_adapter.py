@@ -89,6 +89,44 @@ def test_translate_lines_cache_key_includes_context(monkeypatch):
     assert calls == ["bank", "airport"]
 
 
+def test_translate_lines_keeps_other_lines_when_batch_and_line_fail(monkeypatch):
+    adapter = TranslationAdapter()
+
+    def fake_translate(text: str, **kwargs) -> str:
+        if "\n" in text:
+            raise RuntimeError("batch failed")
+        if text == "bad":
+            raise RuntimeError("line failed")
+        return f"T:{text}"
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["good", "bad", "fine"], "en", "vi") == [
+        "T:good",
+        "",
+        "T:fine",
+    ]
+
+
+def test_translate_lines_keeps_previous_batch_when_later_batch_fails(monkeypatch):
+    monkeypatch.setattr(translation_module, "LINE_TRANSLATION_BATCH_SIZE", 2)
+    adapter = TranslationAdapter()
+
+    def fake_translate(text: str, **kwargs) -> str:
+        if "\n" in text and text.startswith("[1] a"):
+            return "[1] A\n[2] B"
+        raise RuntimeError("translation unavailable")
+
+    monkeypatch.setattr(adapter, "translate", fake_translate)
+
+    assert adapter.translate_lines(["a", "b", "c", "d"], "en", "vi") == [
+        "A",
+        "B",
+        "",
+        "",
+    ]
+
+
 def test_context_presets_coverage():
     """Verify all 5 required presets plus variants exist in CONTEXT_PRESETS."""
     required = ["Formal", "Friendly", "Casual", "IT", "Technical", "Medical", "Travel"]

@@ -137,6 +137,18 @@ def test_source_language_is_forwarded_to_the_recognizer():
     assert ocr.language_hints == ["zh"]
 
 
+def test_adapter_without_language_hint_still_works():
+    """Older adapters and doubles only accept the image bytes."""
+
+    class _LegacyOcr:
+        def extract_text_regions(self, image_input: bytes):
+            return "Xin chào", "vi", [_region("Xin chào", 20, 10, 200, 40)]
+
+    body = _post(_FakeManager(_LegacyOcr())).json()
+
+    assert body["lines"][0]["text"] == "Xin chào"
+
+
 def test_lines_still_match_boxes():
     ocr = _FakeOcr(
         [

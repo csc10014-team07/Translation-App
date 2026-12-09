@@ -218,6 +218,14 @@ class TestASRAdapterLock:
 
         adapter = ASRAdapter(device="cpu")
 
+        class _AcceptSpeechVAD:
+            def is_speech(self, audio) -> bool:
+                return True
+
+        # Isolate lock behaviour from the speech gate: the energy check still
+        # runs, but the classifier accepts the test signal.
+        adapter.set_vad(_AcceptSpeechVAD())
+
         call_order: list[str] = []
         event_first_inside = threading.Event()
         event_let_first_finish = threading.Event()
@@ -240,7 +248,15 @@ class TestASRAdapterLock:
             import numpy as _np_real
             import soundfile as _sf_real
             wav_path = tmp_path / "dummy.wav"
-            samples = _np_real.ones(16000, dtype=_np_real.float32) * 0.1
+            # Amplitude-modulated tone: passes the energy VAD (constant DC does
+            # not) while the fake VAD above bypasses the speech classifier.
+            t = _np_real.arange(16000) / 16000.0
+            envelope = (_np_real.sin(2 * _np_real.pi * 3 * t) > 0).astype(
+                _np_real.float32
+            )
+            samples = (
+                0.1 * _np_real.sin(2 * _np_real.pi * 440 * t) * envelope
+            ).astype(_np_real.float32)
             _sf_real.write(str(wav_path), samples, 16000)
             audio_arg = str(wav_path)
         else:
@@ -248,10 +264,20 @@ class TestASRAdapterLock:
             audio_arg = "/fake/path.wav"
 
         def do_transcribe():
-            with patch.object(adapter, "load"), \
-                 patch("app.models.asr_adapter.load_audio_file",
-                       return_value=(MagicMock(), 1.0)):
-                adapter.transcribe(audio_arg)
+            if has_real_numpy:
+                # Real WAV path: let load_audio_file read the modulated tone so
+                # the ASR gate accepts it and the fake pipeline actually runs.
+                with patch.object(adapter, "load"):
+                    adapter.transcribe(audio_arg)
+            else:
+                # Stubbed environment: bypass audio I/O and the speech gate so
+                # the lock is still exercised without numpy/soundfile.
+                with patch.object(adapter, "load"), \
+                     patch("app.models.asr_adapter.load_audio_file",
+                           return_value=(MagicMock(), 1.0)), \
+                     patch("app.models.asr_adapter.has_speech",
+                           return_value=True):
+                    adapter.transcribe(audio_arg)
 
         t1 = threading.Thread(target=do_transcribe)
         t2 = threading.Thread(target=do_transcribe)

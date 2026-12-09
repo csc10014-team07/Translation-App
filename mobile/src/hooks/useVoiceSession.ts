@@ -124,6 +124,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
     stop: stopRecording,
     cancel: cancelRecording,
     start: startRecording,
+    hasSpeechEvidence,
   } = useVoiceRecording();
 
   // ── Dừng bộ đếm ─────────────────────────────────────────────────────────
@@ -206,6 +207,14 @@ export function useVoiceSession(): UseVoiceSessionResult {
           finalizingRef.current = false;
           return;
         }
+        // Không gửi file im lặng lên server: Whisper sẽ bịa ra câu ngẫu nhiên.
+        if (uri && !hasSpeechEvidence()) {
+          setMessage(strings.voice.noSpeech);
+          setLimitHint(null);
+          setPhase('idle');
+          finalizingRef.current = false;
+          return;
+        }
         if (uri) {
           try {
             const result = await apiTranscribeAudio(uri, ASR_SOURCE_LANG);
@@ -278,7 +287,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
         onDone(); // → navigation.goBack()
       }
     },
-    [stopRecording, stopTimer],
+    [hasSpeechEvidence, stopRecording, stopTimer],
   );
 
   // ── Dừng & dọn toàn bộ (idempotent) ────────────────────────────────────

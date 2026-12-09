@@ -550,6 +550,34 @@ class TranslationAdapter:
         )
         return self._parse_translated_lines(raw, len(texts))
 
+    def _translate_line_safely(
+        self,
+        text: str,
+        target_language: str,
+        source_language: str,
+        context: str,
+        context_preset: str,
+        custom_context: str,
+    ) -> str:
+        """Translate one line, returning an empty string if it cannot be done.
+
+        Batching keeps latency low, but one bad line must not discard the
+        translations of every other region in the image.
+        """
+        try:
+            output = self.translate(
+                text=text,
+                target_language=target_language,
+                source_language=source_language,
+                context=context,
+                context_preset=context_preset,
+                custom_context=custom_context,
+            )
+        except Exception as exc:  # noqa: BLE001 — keep the remaining lines
+            logger.warning("Line translation failed: %s", exc)
+            return ""
+        return output.strip() if isinstance(output, str) else ""
+
     def _cache_get(self, key: tuple[str, ...]) -> str | None:
         with self._line_cache_lock:
             value = self._line_cache.get(key)
@@ -608,17 +636,21 @@ class TranslationAdapter:
         for start in range(0, len(pending), LINE_TRANSLATION_BATCH_SIZE):
             indices = pending[start : start + LINE_TRANSLATION_BATCH_SIZE]
             texts = [normalized[index] for index in indices]
-            translated = self._translate_line_batch(
-                texts=texts,
-                target_language=target_language,
-                source_language=source_language,
-                context=context,
-                context_preset=context_preset,
-                custom_context=custom_context,
-            )
+            try:
+                translated = self._translate_line_batch(
+                    texts=texts,
+                    target_language=target_language,
+                    source_language=source_language,
+                    context=context,
+                    context_preset=context_preset,
+                    custom_context=custom_context,
+                )
+            except Exception as exc:  # noqa: BLE001 — a batch must not drop other lines
+                logger.warning("Line translation batch failed; retrying per line: %s", exc)
+                translated = None
             if translated is None:
                 translated = [
-                    self.translate(
+                    self._translate_line_safely(
                         text=text,
                         target_language=target_language,
                         source_language=source_language,
@@ -632,17 +664,18 @@ class TranslationAdapter:
             for index, source_text, output in zip(indices, texts, translated, strict=True):
                 value = output.strip()
                 results[index] = value
-                self._cache_set(
-                    self._line_cache_key(
-                        source_text,
-                        target_language,
-                        source_language,
-                        context,
-                        context_preset,
-                        custom_context,
-                    ),
-                    value,
-                )
+                if value:
+                    self._cache_set(
+                        self._line_cache_key(
+                            source_text,
+                            target_language,
+                            source_language,
+                            context,
+                            context_preset,
+                            custom_context,
+                        ),
+                        value,
+                    )
 
         return results
 

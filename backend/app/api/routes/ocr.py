@@ -2,10 +2,12 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import io
 import logging
 import time
 from pathlib import Path
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from PIL import Image
@@ -16,12 +18,30 @@ from app.models.manager import ModelManager
 from app.models.ocr_adapter import build_text_boxes
 from app.models.ocr_blocks import group_regions_into_blocks, split_block_translation
 from app.schemas.ocr import OCRBlock, OCRLine, OCRResponse
+from app.utils.load_image import load_oriented_image
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/ocr", tags=["OCR"])
 
 _SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".webp"}
 _MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
+
+
+def _extract_regions(
+    extract_regions: Any, image_bytes: bytes, language_hint: str | None
+) -> Any:
+    """Call ``extract_text_regions`` with the language hint when it accepts one.
+
+    Older adapters and test doubles only take the image bytes, so the hint is
+    passed by keyword only when the callable declares it.
+    """
+    try:
+        parameters = inspect.signature(extract_regions).parameters
+    except (TypeError, ValueError):  # builtins without introspectable signature
+        parameters = {}
+    if "language_hint" in parameters:
+        return extract_regions(image_bytes, language_hint=language_hint)
+    return extract_regions(image_bytes)
 
 
 @router.post(
@@ -75,12 +95,11 @@ async def ocr_image(
             detail="Image file is empty or too small.",
         )
 
-    # ── 3. Validate image integrity ────────────────────────────────────────
+    # ── 3. Validate image integrity and apply EXIF rotation ───────────────
     try:
         with Image.open(io.BytesIO(image_bytes)) as pil_img:
             pil_img.verify()
-        with Image.open(io.BytesIO(image_bytes)) as pil_img:
-            image_width, image_height = pil_img.size
+        image_bytes, image_width, image_height = load_oriented_image(image_bytes)
     except Exception as exc:
         logger.warning("Invalid or corrupted image uploaded: %s", exc)
         raise HTTPException(
@@ -98,7 +117,7 @@ async def ocr_image(
             # tone marks, the RapidOCR dictionary does not.
             extracted_text, detected_lang, regions = await asyncio.get_event_loop().run_in_executor(
                 None,
-                lambda: extract_regions(image_bytes, language_hint=source_language),
+                lambda: _extract_regions(extract_regions, image_bytes, source_language),
             )
             text_boxes = [{k: v for k, v in region.items() if k != "text"} for region in regions]
         else:

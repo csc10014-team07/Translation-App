@@ -74,6 +74,21 @@ export const VOICE_CLONE_MAX_DURATION_S = 30;
  */
 export const VOICE_FINAL_WAIT_MS = 8000;
 
+/**
+ * Ngưỡng âm lượng tối thiểu (dBFS) để coi là có tiếng nói khi ghi file.
+ *
+ * expo-av trả `metering` trong khoảng -160..0 dBFS. Im lặng/tiếng ồn nền
+ * thường dưới -50 dBFS; giọng nói bình thường cao hơn -45 dBFS.
+ * Chỉ dùng để tránh gửi file im lặng lên server; backend vẫn có guard riêng.
+ */
+export const VOICE_MIN_SPEECH_DBFS = -45;
+
+/** Thời lượng ghi tối thiểu (ms) trước khi coi là có nội dung. */
+export const VOICE_MIN_RECORDING_MS = 300;
+
+/** Chu kỳ lấy mẫu metering khi ghi file (ms). */
+export const VOICE_METERING_INTERVAL_MS = 200;
+
 // ──────────────────────────────────────────────
 // Hàm tiện ích
 // ──────────────────────────────────────────────
