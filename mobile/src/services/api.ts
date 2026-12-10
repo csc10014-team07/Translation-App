@@ -140,9 +140,11 @@ export async function transcribeAudio(
 }
 
 /**
- * POST /api/ocr — send an image file and get back the recognized text plus its
- * translation. `region` lets the user translate only the part of the photo
- * inside the frame they picked on screen.
+ * POST /api/ocr — send an image file and get back the recognized text.
+ * Translation is opt-in (`includeTranslation`): by default the backend is
+ * OCR-only, and the Home screen translates once with the user's context.
+ * `region` lets the user translate only the part of the photo inside the
+ * frame they picked on screen.
  */
 export async function ocrImage(
   imageUri: string,
@@ -151,6 +153,7 @@ export async function ocrImage(
   customContext?: string,
   sourceLanguage?: string,
   region?: Region | null,
+  includeTranslation?: boolean,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const fileName = imageUri.split('/').pop() ?? 'image.jpg';
@@ -166,6 +169,8 @@ export async function ocrImage(
   if (sourceLanguage) form.append('source_language', sourceLanguage);
   // Backend crops with PIL; skip it when the frame covers the whole photo.
   if (region && !isWholeImage(region)) form.append('region', regionToParam(region));
+  // Default off = OCR-only; only one-shot callers ask the backend to translate.
+  if (includeTranslation) form.append('include_translation', 'true');
 
   const response = await apiClient.post<OCRResponse>('/api/ocr', form, {
     headers: { 'Content-Type': 'multipart/form-data' },

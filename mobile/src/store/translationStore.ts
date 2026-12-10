@@ -182,6 +182,9 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         context || undefined,
         inputLanguage || undefined,
         region,
+        // Legacy one-shot path: keep backend translation so both boxes are
+        // filled from this single response, exactly as before.
+        true,
       );
       if (
         result.detected_language &&
@@ -207,11 +210,13 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
 
   runOcrOnly: async (imageUri: string, region?: Region | null): Promise<string> => {
     // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
+    // Không gửi target/include_translation: backend mặc định OCR-only, rồi
+    // Home dịch đúng 1 lần với context của người dùng (xem requestAutoTranslate).
     // Gửi kèm ngôn ngữ nguồn để backend đọc ảnh bằng TranslateGemma vision.
-    const { targetLanguage, inputLanguage } = get();
+    const { inputLanguage } = get();
     const result = await apiOcrImage(
       imageUri,
-      targetLanguage || undefined,
+      undefined,
       undefined,
       undefined,
       inputLanguage || undefined,

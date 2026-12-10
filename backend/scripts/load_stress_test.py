@@ -453,7 +453,13 @@ async def _ocr_request(
         lambda: client.post(
             "/api/ocr",
             files={"image": (image["name"], image["bytes"], "image/png")},
-            data={"target_language": "vi", "context_preset": "General"},
+            data={
+                "source_language": "en",
+                "target_language": "vi",
+                "context_preset": "General",
+                # Stress predicate below requires translated_text: opt in.
+                "include_translation": "true",
+            },
         ),
         lambda body: bool(str(body.get("extracted_text") or "").strip())
         and bool(str(body.get("translated_text") or "").strip()),
@@ -1081,7 +1087,7 @@ async def run_boundary_tests(
             lambda: client.post(
                 "/api/ocr",
                 files={"image": ("large_ocr.png", boundary["large_image"], "image/png")},
-                data={"target_language": "vi", "context_preset": "General"},
+                data={"source_language": "en", "target_language": "vi", "context_preset": "General"},
             ),
             lambda body: bool(str(body.get("extracted_text") or "").strip()),
         )

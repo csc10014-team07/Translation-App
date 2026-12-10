@@ -478,6 +478,8 @@ async def run_ocr(base_url: str, per_language: int, flores_count: int) -> dict[s
                         "target_language": target,
                         "source_language": case["language"],
                         "context_preset": "General",
+                        # Benchmark measures the one-shot OCR+translate path.
+                        "include_translation": "true",
                     },
                 )
                 status = response.status_code
