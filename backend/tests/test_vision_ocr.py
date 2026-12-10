@@ -294,3 +294,42 @@ def test_resolve_mmproj_path_finds_file_next_to_the_gguf(tmp_path, monkeypatch):
     adapter = TranslationAdapter(model_path=str(model))
 
     assert adapter._resolve_mmproj_path() == mmproj.resolve()
+
+
+class _FakeMtmdCpp:
+    def __init__(self) -> None:
+        self.freed: list[object] = []
+
+    def mtmd_free(self, ctx: object) -> None:
+        self.freed.append(ctx)
+
+
+class _FakeVisionHandler:
+    def __init__(self) -> None:
+        self.mtmd_ctx: object | None = object()
+        self._mtmd_cpp = _FakeMtmdCpp()
+
+
+def test_extract_text_from_image_releases_vision_encoder_after_ocr():
+    """The GPU vision context must be freed after each OCR, not kept all session."""
+    adapter = _adapter_with_fake_llm()
+    handler = _FakeVisionHandler()
+    ctx = handler.mtmd_ctx
+    adapter._chat_handler = handler
+
+    adapter.extract_text_from_image(_png_bytes(), "ja")
+
+    assert handler._mtmd_cpp.freed == [ctx]
+    assert handler.mtmd_ctx is None
+
+
+def test_release_vision_encoder_is_noop_when_never_loaded():
+    adapter = _adapter_with_fake_llm()
+    handler = _FakeVisionHandler()
+    handler.mtmd_ctx = None
+    adapter._chat_handler = handler
+
+    adapter._release_vision_encoder_locked()
+
+    assert handler._mtmd_cpp.freed == []
+

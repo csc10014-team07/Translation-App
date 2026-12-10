@@ -300,6 +300,33 @@ class TranslationAdapter:
         logger.info("TranslateGemma vision encoder ready: %s (use_gpu=%s)", mmproj_path, use_gpu)
         return handler
 
+    def _release_vision_encoder_locked(self) -> None:
+        """Free the lazily-loaded mmproj/clip context after an OCR call.
+
+        ``MTMDChatHandler`` initialises the vision context on first use and keeps
+        it resident until the whole ``Llama`` object is closed, so without this
+        the encoder (~0.8 GB) stays on the GPU for the rest of the session even
+        when nobody calls OCR again. We free it explicitly and clear the handler
+        field; the library's own ``mtmd_free`` callback checks for ``None`` and
+        becomes a no-op, so there is no double free. The next OCR reloads it.
+
+        Caller must hold ``self._lock``.
+        """
+        handler = self._chat_handler
+        if handler is None:
+            return
+        ctx = getattr(handler, "mtmd_ctx", None)
+        if ctx is None:
+            return
+        try:
+            handler._mtmd_cpp.mtmd_free(ctx)
+            logger.debug("TranslateGemma vision encoder released (VRAM freed).")
+        except Exception:  # noqa: BLE001 - never fail an OCR result over cleanup
+            logger.debug("Failed to release the vision encoder context", exc_info=True)
+        finally:
+            # Prevent the close-time callback from freeing the same pointer twice.
+            handler.mtmd_ctx = None
+
     def _create_llm(self, n_ctx: int, n_gpu_layers: int, chat_handler):
         """Instantiate llama.cpp with an optional vision handler."""
         from llama_cpp import Llama
@@ -659,13 +686,18 @@ class TranslationAdapter:
         ]
 
         with self._lock:
-            output = self._llm.create_chat_completion(
-                messages=messages,
-                max_tokens=MAX_NEW_TOKENS,
-                temperature=0.0,
-                top_p=1.0,
-                stop=["<end_of_turn>", "<start_of_turn>"],
-            )
+            try:
+                output = self._llm.create_chat_completion(
+                    messages=messages,
+                    max_tokens=MAX_NEW_TOKENS,
+                    temperature=0.0,
+                    top_p=1.0,
+                    stop=["<end_of_turn>", "<start_of_turn>"],
+                )
+            finally:
+                # Free the ~0.8 GB vision context once the photo is read so it
+                # does not stay resident on the GPU while the app sits idle.
+                self._release_vision_encoder_locked()
 
         text = (output["choices"][0]["message"]["content"] or "").strip()
         # A blank photo is a successful read with nothing in it, not a failure:

@@ -47,7 +47,7 @@ graph TD
 ## ⚡ Key Highlights
 
 - **Context-Aware Translation**: Steers translations using situational context presets (General, Medical, Technical, Business, Casual) and custom prompts to disambiguate pronouns and domain-specific terminology.
-- **VRAM Guardrails**: Efficient multi-model orchestration on consumer GPUs with automatic CPU offloading for TTS and OCR.
+- **VRAM Guardrails**: Efficient multi-model orchestration on consumer GPUs. TTS runs on CPU; the photo OCR vision encoder is loaded on demand and released after each read so it does not stay resident while idle.
 - **Hybrid Voice Cloning**: Rapid zero-shot voice cloning with Pocket TTS on CPU using reference audio, plus cloud-based Edge-TTS for additional languages.
 - **One-Command Remote Connectivity**: Tailscale Funnel exposes the local backend over public HTTPS and WSS, allowing any smartphone on 4G LTE or cellular data to connect once Tailscale is installed and logged in on the host.
 
