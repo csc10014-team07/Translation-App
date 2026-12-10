@@ -33,6 +33,13 @@ export type ToneId = 'formal' | 'friendly' | 'academic' | 'business';
 
 type Phase = 'idle' | 'translating' | 'result' | 'error';
 
+export interface OCRBoxItem {
+  text: string;
+  box: number[][] | unknown[];
+  score?: number;
+  translated_text?: string;
+}
+
 export interface TranslationState {
   // ── Input ──
   inputMode: InputMode;
@@ -58,6 +65,11 @@ export interface TranslationState {
   isStreaming: boolean;
   error: string | null;
 
+  // ── OCR / image translation ──
+  ocrItems: OCRBoxItem[];
+  ocrImageSize: { width: number; height: number } | null;
+  ocrImageUri: string | null;
+
   // ── UI state (giao diện mới) ──
   phase: Phase;
   tones: ToneId[];
@@ -75,6 +87,7 @@ export interface TranslationState {
   transcribeAudio: (audioUri: string) => Promise<void>;
   processImage: (imageUri: string) => Promise<void>;
   runOcrOnly: (imageUri: string) => Promise<string>;
+  scanImage: (imageUri: string) => Promise<import("../services/api").OCRResponse>;
   translate: () => Promise<void>;
   setReferenceAudio: (uri: string | null) => void;
   synthesize: () => Promise<void>;
@@ -123,6 +136,9 @@ const initialState = {
   isSynthesizing: false,
   isStreaming: false,
   error: null as string | null,
+  ocrItems: [] as OCRBoxItem[],
+  ocrImageSize: null as { width: number; height: number } | null,
+  ocrImageUri: null as string | null,
   phase: 'idle' as Phase,
   tones: [] as ToneId[],
   contextNote: '',
@@ -171,12 +187,13 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
   },
 
   processImage: async (imageUri: string) => {
-    const { targetLanguage, context } = get();
+    const { targetLanguage, context, inputLanguage } = get();
     set({ isOcrProcessing: true, error: null });
     try {
       const result = await apiOcrImage(
         imageUri,
         targetLanguage || undefined,
+        inputLanguage || undefined,
         undefined,
         context || undefined,
       );
@@ -202,10 +219,52 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
+  scanImage: async (imageUri: string) => {
+    // Full image-translation scan: OCR + (optional) backend translation.
+    const { targetLanguage, inputLanguage, tones, contextNote } = get();
+    const { context, contextPreset } = buildContext(tones, contextNote);
+    set({ isOcrProcessing: true, error: null, ocrImageUri: imageUri, ocrItems: [] });
+    try {
+      const result = await apiOcrImage(
+        imageUri,
+        targetLanguage || undefined,
+        inputLanguage || undefined,
+        contextPreset,
+        context || undefined,
+      );
+      const extracted = (result.extracted_text ?? result.vietnamese_text ?? '').trim();
+      const translated = (result.translated_text ?? '').trim();
+      set({
+        ocrItems: (result.items as OCRBoxItem[] | undefined) ?? [],
+        ocrImageUri: imageUri,
+        ocrImageSize:
+          result.image_width && result.image_height
+            ? { width: result.image_width, height: result.image_height }
+            : get().ocrImageSize,
+        vietnameseText: extracted,
+        translatedText: translated,
+        translatedLanguage: result.target_language || targetLanguage,
+        sourceLanguage: result.detected_language || inputLanguage,
+        phase: extracted ? 'result' : get().phase,
+      });
+      return result;
+    } catch (e: unknown) {
+      set({ error: extractErrorMessage(e, 'Failed to process image.') });
+      throw e;
+    } finally {
+      set({ isOcrProcessing: false });
+    }
+  },
+
   runOcrOnly: async (imageUri: string): Promise<string> => {
-    // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
+    // Gọi OCR và trả về chữ đã nhận dạng. Lưu metadata (boxes/items) để hiển thị overlay.
     const { targetLanguage } = get();
     const result = await apiOcrImage(imageUri, targetLanguage || undefined);
+    set({
+      ocrItems: (result.items as OCRBoxItem[] | undefined) ?? [],
+      ocrImageUri: imageUri,
+      ocrImageSize: get().ocrImageSize,
+    });
     return (result.extracted_text ?? '').trim();
   },
 

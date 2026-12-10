@@ -44,12 +44,21 @@ def test_ocr_adapter_extract_sample_menu():
     img.save(buf, format="PNG")
     img_bytes = buf.getvalue()
 
-    text, _lang, boxes = adapter.extract_text(img_bytes)
+    result = adapter.extract_text(img_bytes)
+    # Supports (text, lang, boxes) or (text, lang, boxes, items)
+    assert isinstance(result, tuple)
+    text = result[0]
+    boxes = result[2]
+    items = result[3] if len(result) >= 4 else []
     assert isinstance(text, str)
     assert len(text) > 0
     assert "QUAN" in text.upper() or "PHE" in text.upper() or "CA" in text.upper()
     assert isinstance(boxes, list)
     assert len(boxes) > 0
+    if items:
+        assert isinstance(items[0], dict)
+        assert "text" in items[0]
+        assert "box" in items[0]
 
 
 def test_ocr_adapter_extract_empty_blank_image():
@@ -58,6 +67,11 @@ def test_ocr_adapter_extract_empty_blank_image():
     img = Image.new("RGB", (200, 200), color=(255, 255, 255))
     buf = io.BytesIO()
     img.save(buf, format="PNG")
-    text, _lang, boxes = adapter.extract_text(buf.getvalue())
+    result = adapter.extract_text(buf.getvalue())
+    assert isinstance(result, tuple)
+    text = result[0]
+    boxes = result[2]
+    items = result[3] if len(result) >= 4 else []
     assert text == ""
     assert boxes == []
+    assert items == []

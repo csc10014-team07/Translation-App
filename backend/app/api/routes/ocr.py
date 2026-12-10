@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from PIL import Image
+from PIL import Image, ImageOps
 
 from app.api.deps import dep_model_manager
 from app.core.vram_monitor import vram_tracker
@@ -86,11 +86,28 @@ async def ocr_image(
 
     # ── 4. Stage 1: RapidOCR extraction on CPU ─────────────────────────────
     ocr_started = time.monotonic()
+    image_width = 0
+    image_height = 0
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as pil_img:
+            pil_img = ImageOps.exif_transpose(pil_img)
+            image_width, image_height = pil_img.size
+    except Exception:
+        image_width = 0
+        image_height = 0
     try:
         ocr = await manager.get_ocr()
-        extracted_text, detected_lang, boxes = await asyncio.get_event_loop().run_in_executor(
+        ocr_result = await asyncio.get_event_loop().run_in_executor(
             None, ocr.extract_text, image_bytes
         )
+        # Backward/forward compatible unpacking
+        if isinstance(ocr_result, tuple) and len(ocr_result) == 4:
+            extracted_text, detected_lang, boxes, items = ocr_result
+        elif isinstance(ocr_result, tuple) and len(ocr_result) == 3:
+            extracted_text, detected_lang, boxes = ocr_result
+            items = []
+        else:
+            raise RuntimeError("Unexpected OCR result shape")
     except RuntimeError as exc:
         logger.warning("OCR engine unavailable: %s", exc)
         raise HTTPException(
@@ -110,15 +127,18 @@ async def ocr_image(
     resolved_target = (target_language or "").strip()
     if not resolved_target:
         # Auto-resolve target language based on detected source language
-        resolved_target = "en" if detected_lang.lower() == "vi" else "vi"
-    
+        resolved_target = "en" if (detected_lang or "en").lower() == "vi" else "vi"
+
     # Use explicit source_language if provided, otherwise use detected language
-    resolved_source = (source_language or "").strip() or detected_lang
+    resolved_source = (source_language or "").strip() or (detected_lang or "en")
 
     translated_text = ""
+    translated_items = list(items or [])
     if extracted_text.strip():
         try:
             translation = await manager.get_translation()
+
+            # Full-text translation for coherent result.
             raw_res = await asyncio.get_event_loop().run_in_executor(
                 None,
                 lambda: translation.translate(
@@ -130,15 +150,55 @@ async def ocr_image(
                 ),
             )
             translated_text = raw_res[0] if isinstance(raw_res, tuple) else raw_res
+
+            # Best-effort per-item translation for overlay display.
+            # Translate each detected line/region individually for reliable mapping.
+            # (The adapter's prompt treats input as source text, so instruction-style
+            # batch prompts are unsafe here.)
+            if translated_items:
+                try:
+                    indexed: list[tuple[int, str]] = []
+                    for i, it in enumerate(translated_items, start=1):
+                        t = str(it.get("text", "")).strip()
+                        if t:
+                            indexed.append((i, t))
+
+                    max_items = 40
+                    for idx, txt in indexed[:max_items]:
+                        try:
+                            raw_one = await asyncio.get_event_loop().run_in_executor(
+                                None,
+                                lambda t=txt: translation.translate(
+                                    text=t,
+                                    source_language=resolved_source,
+                                    target_language=resolved_target,
+                                    context_preset=context_preset,
+                                    custom_context=custom_context,
+                                ),
+                            )
+                            one = raw_one[0] if isinstance(raw_one, tuple) else raw_one
+                            one = str(one).strip()
+                            if one:
+                                translated_items[idx - 1]["translated_text"] = one
+                        except Exception:
+                            # Keep original text in overlay if one line fails.
+                            continue
+
+                    # If there are too many items, fall back to full translated text for the remainder.
+                    if len(indexed) == 1 and translated_text and not str(translated_items[0].get("translated_text", "")).strip():
+                        translated_items[0]["translated_text"] = translated_text
+                except Exception as item_exc:  # noqa: BLE001
+                    logger.warning("Per-item OCR translation mapping failed: %s", item_exc)
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Stage 2 translation failed: %s", exc)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Translation service unavailable: {exc}",
-            ) from exc
+            # Keep OCR output even if translation fails (better than losing detected text).
+            logger.warning("Stage 2 translation failed, returning OCR-only result: %s", exc)
+            translated_text = ""
+            for it in translated_items:
+                it.setdefault("translated_text", "")
 
     # Determine backward-compatible vietnamese_text for mobile client
-    if detected_lang.lower() == "vi":
+    detected_lang_norm = (detected_lang or "en").lower()
+    if detected_lang_norm == "vi":
         vietnamese_text = extracted_text
     elif resolved_target.lower() == "vi":
         vietnamese_text = translated_text
@@ -154,6 +214,9 @@ async def ocr_image(
         target_language=resolved_target,
         translated_text=translated_text,
         boxes=boxes,
+        items=translated_items,
+        image_width=image_width,
+        image_height=image_height,
         elapsed_ms=round(elapsed_ms, 2),
         vietnamese_text=vietnamese_text,
     )
