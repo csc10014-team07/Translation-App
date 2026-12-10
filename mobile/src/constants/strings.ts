@@ -206,6 +206,7 @@ export const strings = {
     hint: 'Kéo khung để chọn đúng phần chữ cần dịch. Chỉ vùng trong khung được gửi đi nhận dạng.',
     confirm: 'Dịch vùng này',
     wholeImage: 'Dịch cả ảnh',
+    pickRegion: 'Chọn vùng',
     cancelCamera: 'Chụp lại',
     cancelLibrary: 'Chọn ảnh khác',
   },

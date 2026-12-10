@@ -76,6 +76,8 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     height: number;
     source: 'camera' | 'library';
   } | null>(null);
+  // Modal khung chọn vùng mở hay không (chỉ mở khi người dùng bấm "Chọn vùng").
+  const [regionSelectOpen, setRegionSelectOpen] = useState(false);
   // Chiều cao thực tế của thanh/panel dưới (đo bằng onLayout) để khung ngắm
   // không chồng lên trên máy thấp hoặc khi chữ hệ thống phóng to.
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
@@ -359,34 +361,54 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                 },
               ]}
             >
-              <IconCircleButton
-                icon="image-outline"
-                size="large"
-                variant="cameraDark"
-                accessibilityLabel={strings.accessibility.gallery}
-                onPress={handlePickFromLibrary}
-              />
+              {pendingImage !== null ? (
+                <>
+                  {/* Nút chính: "Dịch cả ảnh" — bỏ qua chọn vùng */}
+                  <PrimaryButton
+                    label={strings.regionSelect.wholeImage}
+                    iconLeft="image-outline"
+                    onPress={() => handleRegionConfirmed(null)}
+                  />
+                  {/* Nút phụ: "Chọn vùng" — mở khung chọn vùng */}
+                  <OutlineButton
+                    label={strings.regionSelect.pickRegion}
+                    iconLeft="crop"
+                    tone="dark"
+                    onPress={() => setRegionSelectOpen(true)}
+                  />
+                </>
+              ) : (
+                <>
+                  <IconCircleButton
+                    icon="image-outline"
+                    size="large"
+                    variant="cameraDark"
+                    accessibilityLabel={strings.accessibility.gallery}
+                    onPress={handlePickFromLibrary}
+                  />
 
-              {/* Nút chụp */}
-              <Pressable
-                onPress={handleCapture}
-                accessibilityRole="button"
-                accessibilityLabel={strings.accessibility.shutter}
-                style={({ pressed }) => [
-                  styles.shutterOuter,
-                  { opacity: pressed ? 0.85 : 1 },
-                ]}
-              >
-                <View style={[styles.shutterInner, { backgroundColor: colors.primary }]} />
-              </Pressable>
+                  {/* Nút chụp */}
+                  <Pressable
+                    onPress={handleCapture}
+                    accessibilityRole="button"
+                    accessibilityLabel={strings.accessibility.shutter}
+                    style={({ pressed }) => [
+                      styles.shutterOuter,
+                      { opacity: pressed ? 0.85 : 1 },
+                    ]}
+                  >
+                    <View style={[styles.shutterInner, { backgroundColor: colors.primary }]} />
+                  </Pressable>
 
-              <IconCircleButton
-                icon={torchOn ? 'flashlight' : 'flashlight-outline'}
-                size="large"
-                variant="cameraDark"
-                accessibilityLabel={strings.accessibility.torch}
-                onPress={() => setTorchOn((prev) => !prev)}
-              />
+                  <IconCircleButton
+                    icon={torchOn ? 'flashlight' : 'flashlight-outline'}
+                    size="large"
+                    variant="cameraDark"
+                    accessibilityLabel={strings.accessibility.torch}
+                    onPress={() => setTorchOn((prev) => !prev)}
+                  />
+                </>
+              )}
             </View>
           )}
 
@@ -527,7 +549,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
 
       {/* Lớp phủ chọn vùng — hiện ngay sau khi chụp/chọn ảnh, trước khi OCR */}
       <RegionSelectModal
-        visible={pendingImage !== null}
+        visible={pendingImage !== null && regionSelectOpen}
         uri={pendingImage?.uri ?? null}
         imageWidth={pendingImage?.width}
         imageHeight={pendingImage?.height}
