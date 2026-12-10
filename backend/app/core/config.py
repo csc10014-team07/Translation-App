@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     PHOASR_MODEL_ID: str = "Qualcomm-AI-Research/PhoASR-whisper-small"
     PHOASR_LOCAL_DIR: str = "./models/phoasr"
     GEMMA_GGUF_PATH: str = "./models/gemma/translategemma-4b-it.Q5_K_M.gguf"
+    # Vision encoder (mmproj) required by POST /api/ocr: TranslateGemma reads
+    # text straight from the photo. When this path is empty or missing, the
+    # adapter also looks for an mmproj file next to the GGUF.
+    GEMMA_MMPROJ_PATH: str = "./models/gemma/translategemma-4b-it.mmproj-f16.gguf"
 
     # ── Compute device ─────────────────────────────────────────────────────
     DEVICE: str = "cuda"
@@ -73,6 +77,13 @@ class Settings(BaseSettings):
     # Drop transcripts that match known Whisper hallucination patterns.
     ASR_HALLUCINATION_FILTER: bool = True
     ASR_HALLUCINATION_MAX_REPEAT: int = 3
+
+    # ── Live streaming: near-streaming partial ASR cadence ─────────────────
+    # How often a partial transcript is refreshed while the user is still
+    # speaking. Lower values make text appear sooner but run ASR more often.
+    STREAM_PARTIAL_MIN_S: float = 0.6
+    STREAM_PARTIAL_INTERVAL_S: float = 0.7
+    STREAM_PARTIAL_MIN_GROWTH_S: float = 0.4
 
     # ── Online fallback ────────────────────────────────────────────────────
     ALLOW_ONLINE_FALLBACK: bool = False

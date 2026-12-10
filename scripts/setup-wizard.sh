@@ -213,7 +213,7 @@ banner "Context-Aware Translation System Setup"
 
 # ── Stage 1: Hardware & Compute Device ─────────────────────────────────────
 stage "Hardware & Compute Device Selection"
-say "Detecting available compute hardware for AI models (PhoASR + TranslateGemma + RapidOCR)."
+say "Detecting available compute hardware for AI models (PhoASR + TranslateGemma vision)."
 
 local_gpu="none"
 default_device="cpu"
@@ -247,6 +247,19 @@ fi
 ask GEMMA_GGUF_PATH "Path to TranslateGemma GGUF file [default: $default_gemma]:"
 GEMMA_GGUF_PATH="${GEMMA_GGUF_PATH:-$default_gemma}"
 write_env GEMMA_GGUF_PATH "$GEMMA_GGUF_PATH"
+
+# Vision encoder (mmproj): required by POST /api/ocr photo OCR. The adapter
+# also resolves it next to the GGUF, so the default sits in the same folder.
+default_mmproj="$(dirname "$GEMMA_GGUF_PATH")/translategemma-4b-it.mmproj-f16.gguf"
+if [[ -f "$default_mmproj" ]]; then
+  say "✓ Found existing vision encoder (mmproj): translategemma-4b-it.mmproj-f16.gguf (~0.85GB)."
+else
+  warn "Vision encoder (mmproj) not found at $default_mmproj — photo OCR will return 503 until it is installed."
+  note "Download it with: python backend/scripts/download_models.py (fetches GGUF + mmproj), or manually from https://huggingface.co/mradermacher/translategemma-4b-it-GGUF"
+fi
+ask GEMMA_MMPROJ_PATH "Path to TranslateGemma vision encoder (mmproj) [default: $default_mmproj]:"
+GEMMA_MMPROJ_PATH="${GEMMA_MMPROJ_PATH:-$default_mmproj}"
+write_env GEMMA_MMPROJ_PATH "$GEMMA_MMPROJ_PATH"
 write_env MODELS_DIR "./models"
 
 ask GEMMA_N_CTX "Context window tokens [default: 4096]:"

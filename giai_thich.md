@@ -45,7 +45,7 @@ server bên thứ ba (trừ 2 ngoại lệ có ghi chú rõ: Edge-TTS và Tailsc
 | :--- | :--- | :--- | :--- |
 | **ASR** | PhoASR-whisper-small (Qualcomm) | GPU (hoặc CPU) | Nghe tiếng Việt → ra chữ |
 | **Translation** | TranslateGemma-4B (GGUF, Q5_K_M) | GPU/CPU qua llama.cpp | Dịch văn bản, có "ngữ cảnh" |
-| **OCR** | RapidOCR (ONNX Runtime) | CPU (0 MB VRAM) | Đọc chữ trong ảnh |
+| **OCR** | TranslateGemma vision (mmproj) | GPU/CPU qua llama.cpp | Đọc chữ trong ảnh; thiếu mmproj thì API trả 503 |
 | **TTS** | Pocket TTS + Edge-TTS | CPU / Cloud | Đọc to bản dịch, nhái giọng |
 
 ### Điểm nhấn kỹ thuật (điểm "ăn tiền" của đồ án)
@@ -107,7 +107,7 @@ graph TD
 
         MGR --> A1["asr_adapter.py<br/>PhoASR"]
         MGR --> A2["translation_adapter.py<br/>TranslateGemma"]
-        MGR --> A3["ocr_adapter.py<br/>RapidOCR"]
+        MGR --> A3["translation_adapter.py<br/>TranslateGemma vision/mmproj"]
         MGR --> A4["tts_adapter.py<br/>Pocket TTS / Edge-TTS"]
 
         MGR -.đọc cấu hình.-> CFG["core/config.py"]
@@ -132,7 +132,7 @@ sequenceDiagram
     Lifespan->>Mgr: await manager.startup()
     Mgr->>GPU: load PhoASR (ASRAdapter.load)
     Mgr->>GPU: load TranslateGemma (TranslationAdapter.load)
-    Mgr->>Mgr: khởi tạo RapidOCR (CPU)
+    Mgr->>Mgr: nạp TranslateGemma; gắn mmproj nếu có
     Mgr->>Mgr: tạo TTSAdapter (lazy - chưa load)
     Mgr-->>Lifespan: xong
     Note over Uvicorn,GPU: Server phục vụ request...
@@ -231,8 +231,7 @@ Translation-App/
 │   │   ├── models/
 │   │   │   ├── manager.py             # ⭐ Quản lý vòng đời model
 │   │   │   ├── asr_adapter.py         # Bọc PhoASR
-│   │   │   ├── translation_adapter.py # Bọc TranslateGemma
-│   │   │   ├── ocr_adapter.py         # Bọc RapidOCR
+│   │   │   ├── translation_adapter.py # Bọc TranslateGemma + vision/mmproj
 │   │   │   └── tts_adapter.py         # Bọc Pocket TTS + Edge-TTS
 │   │   └── schemas/           # Định nghĩa dữ liệu vào/ra (Pydantic)
 │   │       └── asr.py, ocr.py, translate.py, tts.py, health.py
@@ -397,16 +396,18 @@ flowchart LR
     A["Ảnh chụp / thư viện"] --> B["CameraScreen.tsx<br/>(expo-camera / expo-image-picker)"]
     B --> C["translationStore.processImage(uri, language)"]
     C --> D["POST /api/ocr"]
-    D --> E["Giai đoạn 1: RapidOCR<br/>đọc chữ ra khỏi ảnh"]
-    E --> F["detect_language()<br/>đoán ngôn ngữ (vi/en/ja/zh)"]
-    F --> G["Giai đoạn 2: TranslateGemma<br/>dịch văn bản vừa đọc"]
-    G --> H["OCRResponse<br/>extracted_text + translated_text"]
+    D --> E["Giai đoạn 1: TranslateGemma vision/mmproj<br/>đọc chữ ra khỏi ảnh"]
+    E --> F["source_language bắt buộc<br/>chuẩn hoá mã ngôn ngữ"]
+    F --> G["Giai đoạn 2 (tuỳ chọn): TranslateGemma<br/>dịch văn bản vừa đọc<br/>chỉ khi include_translation=true"]
+    G --> H["OCRResponse<br/>extracted_text (+ translated_text nếu bật)"]
     H --> I["Hiện trên HomeScreen (thẻ kết quả)"]
 ```
 
 > **"Hai giai đoạn" (two-stage) nghĩa là gì?** Giai đoạn 1 chỉ *đọc chữ* (không hiểu
-> nghĩa), giai đoạn 2 mới *hiểu và dịch*. Tách ra như vậy vì mỗi model làm 1 việc giỏi
-> hơn là 1 model làm tất cả.
+> nghĩa), giai đoạn 2 mới *hiểu và dịch*. Mặc định `/api/ocr` chỉ chạy giai đoạn 1
+> (OCR-only) để mobile dịch đúng 1 lần ở Home với context của người dùng; gửi
+> `include_translation=true` mới chạy giai đoạn 2 trong cùng request. Ảnh luôn được
+> xoay theo EXIF trước khi đọc/crop, kể cả khi dịch cả ảnh.
 
 ### 4.4 Luồng 4 — Real-time streaming (phức tạp nhất)
 
@@ -549,7 +550,6 @@ class ModelManager:
         self.device = settings.effective_device()
         self._asr = None          # ASRAdapter | None
         self._translation = None  # TranslationAdapter | None
-        self._ocr = None          # OCRAdapter | None
         self._tts = None          # TTSAdapter | None
         self._is_started = False
         self._startup_errors = {} # lưu lỗi để báo cho client
@@ -743,40 +743,27 @@ candidates = [
 - **Nếu bỏ hàm này:** chỉ tìm được model theo đúng 1 path trong `.env`; path khác
   → lỗi "model not loaded".
 
-### 5.6 `backend/app/models/ocr_adapter.py` — Bọc RapidOCR
+### 5.6 OCR — TranslateGemma vision/mmproj
 
 ```python
-def detect_language(text: str) -> str:
-    vi_chars = set("àáảãạă...đ")          # 1. Ký tự đặc trưng tiếng Việt
-    if any(c in vi_chars for c in lower):  return "vi"
-    for char in text:
-        if 0x3040 <= cp <= 0x309F or ...:  # 2. Hiragana/Katakana
-            return "ja"
-        if 0x4E00 <= cp <= 0x9FFF:         # 3. CJK chữ Hán
-            return "zh"
-    return "en"                            # 4. Mặc định
-```
-- **Thuật toán: tra bảng mã Unicode + từ điển ký tự.** Rẻ (0 ms), không cần model,
-  và đủ chính xác cho 4 ngôn ngữ chính. Đây là **heuristic** — không phải AI.
-- **Thứ tự kiểm tra có chủ đích:** tiếng Việt trước (vì tiếng Việt dùng ký tự Latin
-  có dấu), tiếng Nhật trước tiếng Trung (katakana/hiragana chỉ có ở Nhật; chữ Hán
-  dùng chung với Trung) — đảo thứ tự là tiếng Nhật sẽ bị đoán thành Trung.
-- **Nếu bỏ:** không biết ảnh chứa tiếng gì → không biết dịch sang ngôn ngữ nào.
+def extract_text_from_image(image_bytes: bytes, source_language: str) -> str:
+    self.load()
+    if self._llm is None:
+        raise RuntimeError("TranslateGemma model is not loaded")
+    if self._chat_handler is None:
+        raise RuntimeError("TranslateGemma vision encoder (mmproj) is not loaded")
 
-```python
-def extract_text(self, image_input):
-    # bytes → ghi file tạm .png → RapidOCR chạy → xoá file tạm
     with self._lock:
-        result, _ = self._engine(img_path)
-    lines = [item[1] for item in result]   # chữ
-    boxes = [item[0] for item in result]   # toạ độ khung chữ
-    full_text = " ".join(lines).strip()
-    lang = detect_language(full_text)
+        output = self._llm.create_chat_completion(
+            messages=[{"role": "user", "content": [{"type": "image_url", "image_url": {"url": image_to_data_url(image_bytes)}}]}],
+            temperature=0.0,
+        )
+    return (output["choices"][0]["message"]["content"] or "").strip()
 ```
-- RapidOCR chạy **trên CPU** (ONNX Runtime) — chiến lược chủ đạo của đồ án:
-  GPU dành cho LLM, CPU đảm nhận OCR để không cạn VRAM.
-- File tạm `delete=False` + xoá trong `finally` — đảm bảo dù lỗi vẫn dọn dẹp
-  (đúng chuẩn CODING_STANDARDS.md mục E).
+- OCR không còn engine dự phòng: thiếu mmproj hoặc vision ném lỗi thì
+  `POST /api/ocr` trả **HTTP 503**, không tự gọi engine khác.
+- `source_language` bắt buộc vì vision encoder cần mã ngôn ngữ nguồn.
+- Vision trả text, không trả bounding boxes; response `boxes` luôn là `[]`.
 
 ### 5.7 `backend/app/models/tts_adapter.py` — TTS lai (phức tạp nhất trong adapters)
 
@@ -1748,7 +1735,7 @@ markers = ["slow", "integration", "unit"]
 | `test_translation_adapter.py` | Preset ngữ cảnh, prompt template, lỗi khi chưa load | Unit |
 | `test_translation_api.py` | `/api/translate` đủ trường hợp + tương thích ngược | Integration |
 | `test_asr_api.py` | `/api/asr`: file hợp lệ, sai đuôi 415, rỗng/im/corrupt/31s → 422 | Integration |
-| `test_ocr_adapter.py` | `detect_language()` cho vi/en/ja/zh + trích text ảnh | Unit |
+| `test_vision_ocr.py` | Vision/mmproj bắt buộc, OCR 503 khi thiếu hoặc vision lỗi | Unit |
 | `test_ocr_api.py` | `/api/ocr` 2 giai đoạn, ảnh trắng, sai đuôi, ảnh hỏng | Integration |
 | `test_tts_api.py` | TTS en/vi, nhái giọng, JSON body, giới hạn 20 MB, VRAM = 0 | Integration |
 | `test_stream_websocket.py` | **6 kịch bản VAD khó**: byte lẻ, 10 s im lặng, 2 câu theo thứ tự, câu chậm không nghẽn, stop giữa câu, JSON méo | Integration |
@@ -1791,7 +1778,7 @@ Cột cuối ghi mức độ ưu tiên gỡ khi refactor.
 | `api_key_middleware` | `main.py` | Ai biết URL cũng dùng được GPU của bạn | 🔴 Bật khi production |
 | `is_silent` check | `asr_adapter.py` | Audio im lặng → Whisper "bịa" chữ (hallucination) | 🟡 Nên giữ |
 | `vietnamese_text` (legacy) | `schemas/ocr.py` | App mobile phiên bản cũ vỡ response | 🟡 Chỉ gỡ khi bỏ client cũ |
-| `detect_language()` thứ tự S→J→Z | `ocr_adapter.py` | Đảo thứ tự → tiếng Nhật bị nhận sai thành Trung | 🟠 Giữ |
+| 503 khi vision/mmproj lỗi | `routes/ocr.py` | Không fallback OCR; frontend nhận rõ dịch vụ ảnh không khả dụng | 🔴 Không gỡ |
 | `temperature=0.3` | `translation_adapter.py` | Tăng lên cao → bản dịch "phóng tác", kém chính xác | 🟠 Giữ thấp |
 | `stop=["<end_of_turn>", ...]` | `translation_adapter.py` | Model sinh thêm lời bình luận thừa sau bản dịch | 🟠 Giữ |
 | `finally: set({isXxx:false})` | `translationStore.ts` | Spinner quay mãi khi lỗi; nút kẹt disabled | 🔴 Không gỡ |

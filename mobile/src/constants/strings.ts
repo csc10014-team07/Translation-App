@@ -175,6 +175,16 @@ export const strings = {
     recognizingHint: '(xong → dịch)',
     failTitle: 'Không nhận dạng được chữ nào',
     failHint: 'Thử ở nơi đủ sáng, giữ máy thẳng và gần chữ hơn.',
+    /** Lỗi nằm ở máy chủ (5xx: chưa nạp vision encoder, model lỗi...). */
+    serverTitle: 'Máy chủ chưa đọc được ảnh',
+    serverHint:
+      'Bộ đọc chữ trong ảnh đang không sẵn sàng. Thử lại sau, hoặc nhập văn bản thay thế.',
+    /** 413: ảnh vượt giới hạn 20 MB của /api/ocr. */
+    tooLarge: 'Ảnh quá lớn (tối đa 20 MB). Chụp lại hoặc chọn ảnh nhỏ hơn.',
+    /** 415: đuôi file không nằm trong danh sách backend chấp nhận. */
+    unsupportedFormat: 'Định dạng ảnh chưa được hỗ trợ. Chọn ảnh JPG, PNG hoặc WebP.',
+    /** 422: ảnh hỏng, vùng chọn sai hoặc thiếu ngôn ngữ nguồn. */
+    invalidImage: 'Không đọc được ảnh này. Chụp lại hoặc chọn ảnh khác.',
     retake: 'Chụp lại',
     permissionTitle: 'Cần quyền dùng camera',
     permissionBody:
@@ -189,6 +199,16 @@ export const strings = {
       `Quét chữ chưa hỗ trợ ${lowerMidSentence(
         sourceLabel,
       )}. Hãy chọn Dịch từ: ${joinWithHoac(labelsSupporting('supportsOcr'))}.`,
+  },
+
+  regionSelect: {
+    title: 'Chọn vùng cần dịch',
+    hint: 'Kéo khung để chọn đúng phần chữ cần dịch. Chỉ vùng trong khung được gửi đi nhận dạng.',
+    confirm: 'Dịch vùng này',
+    wholeImage: 'Dịch cả ảnh',
+    pickRegion: 'Chọn vùng',
+    cancelCamera: 'Chụp lại',
+    cancelLibrary: 'Chọn ảnh khác',
   },
 
   accessibility: {

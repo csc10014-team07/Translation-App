@@ -21,6 +21,7 @@ import {
 } from '../constants/languages';
 import { strings } from '../constants/strings';
 import { buildContext } from '../utils/buildContext';
+import { Region } from '../utils/regionMath';
 import { useSettingsStore } from './settingsStore';
 
 // ──────────────────────────────────────────────
@@ -73,8 +74,8 @@ export interface TranslationState {
   setContext: (context: string) => void;
   setTargetLanguage: (lang: string) => void;
   transcribeAudio: (audioUri: string) => Promise<void>;
-  processImage: (imageUri: string) => Promise<void>;
-  runOcrOnly: (imageUri: string) => Promise<string>;
+  processImage: (imageUri: string, region?: Region | null) => Promise<void>;
+  runOcrOnly: (imageUri: string, region?: Region | null) => Promise<string>;
   translate: () => Promise<void>;
   setReferenceAudio: (uri: string | null) => void;
   synthesize: () => Promise<void>;
@@ -170,8 +171,8 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  processImage: async (imageUri: string) => {
-    const { targetLanguage, context } = get();
+  processImage: async (imageUri: string, region?: Region | null) => {
+    const { targetLanguage, context, inputLanguage } = get();
     set({ isOcrProcessing: true, error: null });
     try {
       const result = await apiOcrImage(
@@ -179,6 +180,11 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         targetLanguage || undefined,
         undefined,
         context || undefined,
+        inputLanguage || undefined,
+        region,
+        // Legacy one-shot path: keep backend translation so both boxes are
+        // filled from this single response, exactly as before.
+        true,
       );
       if (
         result.detected_language &&
@@ -202,10 +208,20 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  runOcrOnly: async (imageUri: string): Promise<string> => {
+  runOcrOnly: async (imageUri: string, region?: Region | null): Promise<string> => {
     // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
-    const { targetLanguage } = get();
-    const result = await apiOcrImage(imageUri, targetLanguage || undefined);
+    // Không gửi target/include_translation: backend mặc định OCR-only, rồi
+    // Home dịch đúng 1 lần với context của người dùng (xem requestAutoTranslate).
+    // Gửi kèm ngôn ngữ nguồn để backend đọc ảnh bằng TranslateGemma vision.
+    const { inputLanguage } = get();
+    const result = await apiOcrImage(
+      imageUri,
+      undefined,
+      undefined,
+      undefined,
+      inputLanguage || undefined,
+      region,
+    );
     return (result.extracted_text ?? '').trim();
   },
 
@@ -537,6 +553,66 @@ export function isNetworkError(e: unknown): boolean {
     );
   }
   return false;
+}
+
+/**
+ * Nội dung hiển thị khi OCR ảnh thất bại.
+ */
+export interface OcrFailure {
+  title: string;
+  message: string;
+  /**
+   * Lỗi phía máy chủ (5xx): chụp lại không giúp được, nên mời người dùng
+   * nhập văn bản thay thế.
+   */
+  serverIssue: boolean;
+}
+
+/** HTTP status của axios error, hoặc null khi không có response. */
+function httpStatusOf(e: unknown): number | null {
+  if (typeof e !== 'object' || e === null) return null;
+  const response = (e as Record<string, unknown>)['response'];
+  if (typeof response !== 'object' || response === null) return null;
+  const code = (response as Record<string, unknown>)['status'];
+  return typeof code === 'number' ? code : null;
+}
+
+/**
+ * Dịch lỗi `/api/ocr` thành tiêu đề + lời nhắn đúng nguyên nhân.
+ *
+ * Quan trọng: lỗi 5xx (503 vì chưa nạp vision encoder/mmproj, model lỗi) KHÔNG
+ * được báo thành "không nhận dạng được chữ, thử nơi đủ sáng" — người dùng sẽ
+ * tưởng lỗi do mình chụp.
+ */
+export function describeOcrFailure(e: unknown): OcrFailure {
+  const retake = {
+    title: strings.camera.failTitle,
+    message: strings.camera.failHint,
+    serverIssue: false,
+  } satisfies OcrFailure;
+
+  if (isNetworkError(e)) {
+    return { ...retake, message: strings.error.network };
+  }
+
+  const status = httpStatusOf(e);
+  if (status !== null && status >= 500) {
+    return {
+      title: strings.camera.serverTitle,
+      message: strings.camera.serverHint,
+      serverIssue: true,
+    };
+  }
+  if (status === 413) return { ...retake, message: strings.camera.tooLarge };
+  if (status === 415) {
+    return { ...retake, message: strings.camera.unsupportedFormat };
+  }
+  if (status === 422) {
+    return { ...retake, message: strings.camera.invalidImage };
+  }
+  // Lỗi lạ nhưng server có giải thích → hiện đúng lý do thay vì đoán.
+  const detail = status !== null ? extractErrorMessage(e, '') : '';
+  return detail ? { ...retake, message: detail } : retake;
 }
 
 /**

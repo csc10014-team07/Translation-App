@@ -1,4 +1,4 @@
-"""Model Manager singleton orchestrating PhoASR, TranslateGemma, RapidOCR, and Hybrid TTS."""
+"""Model Manager singleton orchestrating PhoASR, TranslateGemma, and Hybrid TTS."""
 from __future__ import annotations
 
 import asyncio
@@ -6,7 +6,6 @@ import logging
 
 from app.core.config import settings
 from app.models.asr_adapter import ASRAdapter
-from app.models.ocr_adapter import OCRAdapter, get_ocr_adapter
 from app.models.translation_adapter import TranslationAdapter
 from app.models.tts_adapter import TTSAdapter
 from app.models.vad_adapter import VADAdapter, get_vad_adapter
@@ -21,7 +20,6 @@ class ModelManager:
         self.device = settings.effective_device()
         self._asr: ASRAdapter | None = None
         self._translation: TranslationAdapter | None = None
-        self._ocr: OCRAdapter | None = None
         self._tts: TTSAdapter | None = None
         self._vad: VADAdapter | None = None
         self._is_started: bool = False
@@ -57,28 +55,22 @@ class ModelManager:
                 self._startup_errors["vad"] = str(e)
                 self._vad = None
 
-            # Load Translation model
+            # Load Translation model (also provides the OCR vision encoder)
             try:
                 self._translation = TranslationAdapter()
                 loop = asyncio.get_event_loop()
                 await loop.run_in_executor(None, self._translation.load)
+                if not self._translation.vision_available:
+                    logger.error(
+                        "TranslateGemma vision encoder (mmproj) is not loaded; "
+                        "POST /api/ocr will return 503."
+                    )
                 logger.info("TranslateGemma model loaded successfully.")
             except Exception as e:
                 logger.error("Failed to load TranslateGemma model: %s", e)
                 self._startup_errors["translation"] = str(e)
                 self._translation = None
-            
-            # Initialize OCR adapter (CPU, no heavy loading)
-            try:
-                self._ocr = get_ocr_adapter()
-                loop = asyncio.get_event_loop()
-                await loop.run_in_executor(None, self._ocr.load)
-                logger.info("RapidOCR engine initialized.")
-            except Exception as e:
-                logger.error("Failed to initialize RapidOCR: %s", e)
-                self._startup_errors["ocr"] = str(e)
-                self._ocr = None
-            
+
             # Initialize TTS adapter (CPU, lazy loading of models)
             self._tts = TTSAdapter()
             
@@ -95,7 +87,6 @@ class ModelManager:
             self._vad.unload()
             self._vad = None
         self._translation = None
-        self._ocr = None
         self._tts = None
         self._is_started = False
         logger.info("ModelManager shutdown complete.")
@@ -124,18 +115,6 @@ class ModelManager:
             self._translation = TranslationAdapter()
         return self._translation
 
-    async def get_ocr(self) -> OCRAdapter:
-        """Return the active OCR adapter. Raises RuntimeError if not loaded after startup."""
-        if self._ocr is None:
-            if self._is_started:
-                raise RuntimeError(
-                    "OCR adapter not available (failed to load during startup). "
-                    f"Error: {self._startup_errors.get('ocr', 'unknown error')}"
-                )
-            # Pre-startup: create instance (should not happen in normal flow)
-            self._ocr = get_ocr_adapter()
-        return self._ocr
-
     async def get_tts(self) -> TTSAdapter:
         """Return the active TTS adapter."""
         if self._tts is None:
@@ -158,7 +137,8 @@ class ModelManager:
                 "vad": self._vad is not None and self._vad.backend != "none",
                 "translation": self._translation is not None
                 and self._translation._llm is not None,
-                "ocr": self._ocr is not None and self._ocr._engine is not None,
+                "vision_ocr": self._translation is not None
+                and self._translation.vision_available,
                 "tts_pocket": (
                     self._tts is not None
                     and bool(getattr(self._tts, "_pocket_models", None))

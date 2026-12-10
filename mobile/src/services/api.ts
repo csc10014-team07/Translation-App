@@ -2,6 +2,7 @@ import axios from 'axios';
 import * as FileSystem from 'expo-file-system';
 import { API_BASE_URL, WS_BASE_URL } from '../config/api';
 import { DEFAULT_SOURCE_CODE } from '../constants/languages';
+import { Region, isWholeImage, regionToParam } from '../utils/regionMath';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -38,7 +39,6 @@ export interface OCRResponse {
   detected_language?: string;
   target_language?: string;
   translated_text?: string;
-  boxes?: unknown[];
   elapsed_ms?: number;
 }
 
@@ -139,13 +139,20 @@ export async function transcribeAudio(
 }
 
 /**
- * POST /api/ocr — send an image file and get back Vietnamese text.
+ * POST /api/ocr — send an image file and get back the recognized text.
+ * Translation is opt-in (`includeTranslation`): by default the backend is
+ * OCR-only, and the Home screen translates once with the user's context.
+ * `region` lets the user translate only the part of the photo inside the
+ * frame they picked on screen.
  */
 export async function ocrImage(
   imageUri: string,
   targetLanguage?: string,
   contextPreset?: string,
   customContext?: string,
+  sourceLanguage?: string,
+  region?: Region | null,
+  includeTranslation?: boolean,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const fileName = imageUri.split('/').pop() ?? 'image.jpg';
@@ -156,6 +163,13 @@ export async function ocrImage(
   if (targetLanguage) form.append('target_language', targetLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);
+  // Required: the backend reads the photo with TranslateGemma vision, which
+  // needs the source language up front (there is no OCR fallback).
+  if (sourceLanguage) form.append('source_language', sourceLanguage);
+  // Backend crops with PIL; skip it when the frame covers the whole photo.
+  if (region && !isWholeImage(region)) form.append('region', regionToParam(region));
+  // Default off = OCR-only; only one-shot callers ask the backend to translate.
+  if (includeTranslation) form.append('include_translation', 'true');
 
   const response = await apiClient.post<OCRResponse>('/api/ocr', form, {
     headers: { 'Content-Type': 'multipart/form-data' },

@@ -22,8 +22,14 @@ import IconCircleButton from '../components/IconCircleButton';
 import CornerFrame from '../components/CornerFrame';
 import PrimaryButton from '../components/PrimaryButton';
 import OutlineButton from '../components/OutlineButton';
+import RegionSelectModal from '../components/RegionSelectModal';
 import { strings } from '../constants/strings';
-import { useTranslationStore, isNetworkError } from '../store/translationStore';
+import {
+  useTranslationStore,
+  describeOcrFailure,
+  type OcrFailure,
+} from '../store/translationStore';
+import { Region } from '../utils/regionMath';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
 type CamState = 'ready' | 'processing' | 'error' | 'noPermission';
@@ -44,6 +50,13 @@ const FRAME_COLOR: Record<CamState, string> = {
   noPermission: cameraColors.frameWhite,
 };
 
+/** Lỗi mặc định khi OCR không trả về chữ nào: gợi ý chụp lại. */
+const EMPTY_OCR_FAILURE: OcrFailure = {
+  title: strings.camera.failTitle,
+  message: strings.camera.failHint,
+  serverIssue: false,
+};
+
 export default function CameraScreen({ navigation }: CameraScreenProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -54,7 +67,17 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const [camState, setCamState] = useState<CamState>('ready');
   const [torchOn, setTorchOn] = useState(false);
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string>(strings.camera.failHint);
+  // Tiêu đề + lời nhắn của panel lỗi (phân biệt lỗi chụp với lỗi máy chủ).
+  const [ocrFailure, setOcrFailure] = useState<OcrFailure>(EMPTY_OCR_FAILURE);
+  // Ảnh vừa chụp/chọn đang chờ người dùng chọn vùng — CHƯA gửi OCR.
+  const [pendingImage, setPendingImage] = useState<{
+    uri: string;
+    width: number;
+    height: number;
+    source: 'camera' | 'library';
+  } | null>(null);
+  // Modal khung chọn vùng mở hay không (chỉ mở khi người dùng bấm "Chọn vùng").
+  const [regionSelectOpen, setRegionSelectOpen] = useState(false);
   // Chiều cao thực tế của thanh/panel dưới (đo bằng onLayout) để khung ngắm
   // không chồng lên trên máy thấp hoặc khi chữ hệ thống phóng to.
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
@@ -134,27 +157,41 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     if (camState === 'processing') {
       ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
       setCapturedUri(null);
-      setErrorMessage(strings.camera.failHint);
+      setOcrFailure(EMPTY_OCR_FAILURE);
       setCamState('ready');
     }
   }, [inputLanguage, camState]);
 
-  // ── Nhận ảnh (chụp/thư viện) → chạy OCR ──
+  // ── Nhận ảnh (chụp/thư viện): dừng lại để người dùng chọn vùng trước ──
   const handleImagePicked = useCallback(
-    (uri: string) => {
-      const session = ocrSessionRef.current + 1;
-      ocrSessionRef.current = session;
+    (uri: string, width: number, height: number, source: 'camera' | 'library') => {
+      ocrSessionRef.current += 1; // bỏ phiên OCR cũ (nếu có)
       // Ghi nhớ ngôn ngữ nguồn của phiên này để bỏ kết quả nếu người dùng đổi.
       ocrLanguageRef.current = inputLanguage;
 
       setCapturedUri(uri);
-      setErrorMessage(strings.camera.failHint);
-      setCamState('processing');
+      setOcrFailure(EMPTY_OCR_FAILURE);
+      setPendingImage({ uri, width, height, source });
       turnOffTorch();
+    },
+    [inputLanguage, turnOffTorch],
+  );
+
+  // ── Người dùng chốt vùng (null = dịch cả ảnh) → mới gọi OCR ──
+  const handleRegionConfirmed = useCallback(
+    (region: Region | null) => {
+      const image = pendingImage;
+      if (!image) return;
+
+      const session = ocrSessionRef.current + 1;
+      ocrSessionRef.current = session;
+      setPendingImage(null);
+      setOcrFailure(EMPTY_OCR_FAILURE);
+      setCamState('processing');
 
       void (async () => {
         try {
-          const text = await runOcrOnly(uri);
+          const text = await runOcrOnly(image.uri, region);
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
           if (text.length >= 1) {
             requestAutoTranslate(text);
@@ -162,25 +199,25 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
             return;
           }
           // Chữ rỗng → lỗi "không nhận dạng được".
-          setErrorMessage(strings.camera.failHint);
+          setOcrFailure(EMPTY_OCR_FAILURE);
           setCamState('error');
         } catch (e) {
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
-          setErrorMessage(
-            isNetworkError(e) ? strings.error.network : strings.camera.failHint,
-          );
+          // Phân biệt lỗi chụp ảnh với lỗi máy chủ (503 thiếu vision encoder...).
+          setOcrFailure(describeOcrFailure(e));
           setCamState('error');
         }
       })();
     },
-    [runOcrOnly, requestAutoTranslate, navigation, turnOffTorch, inputLanguage],
+    [pendingImage, runOcrOnly, requestAutoTranslate, navigation],
   );
 
   // ── Nút "Chụp lại": quay lại xem trước ──
   const handleRetake = useCallback(() => {
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
+    setPendingImage(null);
     setCapturedUri(null);
-    setErrorMessage(strings.camera.failHint);
+    setOcrFailure(EMPTY_OCR_FAILURE);
     setCamState('ready');
   }, []);
 
@@ -195,7 +232,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         skipProcessing: false,
       });
       if (photo?.uri) {
-        handleImagePicked(photo.uri);
+        handleImagePicked(photo.uri, photo.width, photo.height, 'camera');
       }
     } catch {
       // Bỏ qua lỗi chụp.
@@ -212,8 +249,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         quality: 0.8,
       });
       if (result.canceled) return;
-      const uri = result.assets[0]?.uri;
-      if (uri) handleImagePicked(uri);
+      const asset = result.assets[0];
+      if (asset?.uri) {
+        handleImagePicked(asset.uri, asset.width, asset.height, 'library');
+      }
     } catch {
       // Bỏ qua lỗi chọn ảnh.
     }
@@ -322,34 +361,54 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                 },
               ]}
             >
-              <IconCircleButton
-                icon="image-outline"
-                size="large"
-                variant="cameraDark"
-                accessibilityLabel={strings.accessibility.gallery}
-                onPress={handlePickFromLibrary}
-              />
+              {pendingImage !== null ? (
+                <>
+                  {/* Nút chính: "Dịch cả ảnh" — bỏ qua chọn vùng */}
+                  <PrimaryButton
+                    label={strings.regionSelect.wholeImage}
+                    iconLeft="image-outline"
+                    onPress={() => handleRegionConfirmed(null)}
+                  />
+                  {/* Nút phụ: "Chọn vùng" — mở khung chọn vùng */}
+                  <OutlineButton
+                    label={strings.regionSelect.pickRegion}
+                    iconLeft="crop"
+                    tone="dark"
+                    onPress={() => setRegionSelectOpen(true)}
+                  />
+                </>
+              ) : (
+                <>
+                  <IconCircleButton
+                    icon="image-outline"
+                    size="large"
+                    variant="cameraDark"
+                    accessibilityLabel={strings.accessibility.gallery}
+                    onPress={handlePickFromLibrary}
+                  />
 
-              {/* Nút chụp */}
-              <Pressable
-                onPress={handleCapture}
-                accessibilityRole="button"
-                accessibilityLabel={strings.accessibility.shutter}
-                style={({ pressed }) => [
-                  styles.shutterOuter,
-                  { opacity: pressed ? 0.85 : 1 },
-                ]}
-              >
-                <View style={[styles.shutterInner, { backgroundColor: colors.primary }]} />
-              </Pressable>
+                  {/* Nút chụp */}
+                  <Pressable
+                    onPress={handleCapture}
+                    accessibilityRole="button"
+                    accessibilityLabel={strings.accessibility.shutter}
+                    style={({ pressed }) => [
+                      styles.shutterOuter,
+                      { opacity: pressed ? 0.85 : 1 },
+                    ]}
+                  >
+                    <View style={[styles.shutterInner, { backgroundColor: colors.primary }]} />
+                  </Pressable>
 
-              <IconCircleButton
-                icon={torchOn ? 'flashlight' : 'flashlight-outline'}
-                size="large"
-                variant="cameraDark"
-                accessibilityLabel={strings.accessibility.torch}
-                onPress={() => setTorchOn((prev) => !prev)}
-              />
+                  <IconCircleButton
+                    icon={torchOn ? 'flashlight' : 'flashlight-outline'}
+                    size="large"
+                    variant="cameraDark"
+                    accessibilityLabel={strings.accessibility.torch}
+                    onPress={() => setTorchOn((prev) => !prev)}
+                  />
+                </>
+              )}
             </View>
           )}
 
@@ -406,12 +465,12 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                 />
                 <View style={styles.errorTextCol}>
                   <ThemedText style={[styles.errorTitle, { color: cameraColors.text }]}>
-                    {strings.camera.failTitle}
+                    {ocrFailure.title}
                   </ThemedText>
                   <ThemedText
                     style={[styles.errorBody, { color: cameraColors.descText, marginTop: vs(4) }]}
                   >
-                    {errorMessage}
+                    {ocrFailure.message}
                   </ThemedText>
                 </View>
               </View>
@@ -424,6 +483,18 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                   onPress={handleRetake}
                 />
               </View>
+
+              {/* Lỗi phía máy chủ: chụp lại cũng không đổi được → mời nhập chữ. */}
+              {ocrFailure.serverIssue && (
+                <View style={{ marginTop: vs(10) }}>
+                  <OutlineButton
+                    label={strings.camera.typeInstead}
+                    iconLeft="create-outline"
+                    tone="dark"
+                    onPress={handleClose}
+                  />
+                </View>
+              )}
             </View>
           )}
         </>
@@ -475,6 +546,21 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
           </View>
         </View>
       )}
+
+      {/* Lớp phủ chọn vùng — hiện ngay sau khi chụp/chọn ảnh, trước khi OCR */}
+      <RegionSelectModal
+        visible={pendingImage !== null && regionSelectOpen}
+        uri={pendingImage?.uri ?? null}
+        imageWidth={pendingImage?.width}
+        imageHeight={pendingImage?.height}
+        cancelLabel={
+          pendingImage?.source === 'library'
+            ? strings.regionSelect.cancelLibrary
+            : strings.regionSelect.cancelCamera
+        }
+        onCancel={handleRetake}
+        onConfirm={handleRegionConfirmed}
+      />
     </View>
   );
 }

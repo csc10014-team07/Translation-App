@@ -1,6 +1,6 @@
 # Context-Aware Multimodal Translation System
 
-An end-to-end AI translation platform featuring Vietnamese speech recognition (PhoASR), two-stage image OCR translation (RapidOCR + TranslateGemma), hybrid TTS speech synthesis with CPU voice cloning (Pocket TTS / Edge-TTS), and real-time streaming WebSockets over a Tailscale Funnel to a cross-platform mobile app (React Native Expo).
+An end-to-end AI translation platform featuring Vietnamese speech recognition (PhoASR), vision image OCR translation (TranslateGemma), hybrid TTS speech synthesis with CPU voice cloning (Pocket TTS / Edge-TTS), and real-time streaming WebSockets over a Tailscale Funnel to a cross-platform mobile app (React Native Expo).
 
 > **Note**: Edge-TTS sends text to Microsoft's cloud service for synthesis. Tailscale Funnel routes remote traffic through Tailscale's network.
 
@@ -29,7 +29,7 @@ graph TD
         subgraph Pipelines ["Inference Pipelines"]
             ASR["Vietnamese ASR<br/>(PhoASR / VinAI)"]
             LLM["Context-Aware Translation<br/>(TranslateGemma-2B-Q4_K_M)"]
-            OCR["Two-Stage Vision OCR<br/>(RapidOCR + LLM)"]
+            OCR["Vision OCR<br/>(TranslateGemma)"]
             TTS["Hybrid Speech Synthesis<br/>(Pocket TTS Clone / Edge-TTS)"]
             Stream["Real-Time VAD Streaming<br/>(/ws/stream)"]
         end
@@ -47,7 +47,7 @@ graph TD
 ## ⚡ Key Highlights
 
 - **Context-Aware Translation**: Steers translations using situational context presets (General, Medical, Technical, Business, Casual) and custom prompts to disambiguate pronouns and domain-specific terminology.
-- **VRAM Guardrails**: Efficient multi-model orchestration on consumer GPUs with automatic CPU offloading for TTS and OCR.
+- **VRAM Guardrails**: Efficient multi-model orchestration on consumer GPUs. TTS runs on CPU; the photo OCR vision encoder is loaded on demand and released after each read so it does not stay resident while idle.
 - **Hybrid Voice Cloning**: Rapid zero-shot voice cloning with Pocket TTS on CPU using reference audio, plus cloud-based Edge-TTS for additional languages.
 - **One-Command Remote Connectivity**: Tailscale Funnel exposes the local backend over public HTTPS and WSS, allowing any smartphone on 4G LTE or cellular data to connect once Tailscale is installed and logged in on the host.
 
@@ -202,7 +202,7 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 | Feature | How It Works | Backend Seam |
 | :--- | :--- | :--- |
 | **Speech Translation (ASR)** | Hold the microphone button to record Vietnamese speech; PhoASR converts speech into Vietnamese text. | `POST /api/asr` |
-| **Camera / Photo Translation** | Take a photo of signs, menus, or documents; RapidOCR extracts text blocks and feeds them into TranslateGemma. | `POST /api/ocr` |
+| **Camera / Photo Translation** | Take a photo of signs, menus, or documents, drag a frame over the exact region to translate, then TranslateGemma reads that region with its vision encoder and translates it. The source language is required because the encoder cannot infer it. | `POST /api/ocr` |
 | **Context Steered Translation** | Choose context presets (Medical, Daily, Tech) or type custom context to steer translations. | `POST /api/translate` |
 | **Voice Cloning & TTS** | Record a 5-second reference sample to clone your voice for translated audio playback via Pocket TTS. | `POST /api/tts` |
 | **Real-Time Streaming** | Live microphone streaming with speech pause detection and progressive token generation. | `WebSocket /ws/stream` |
@@ -214,7 +214,7 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 - `GET /health`: Core health probe reporting device status and allocated GPU VRAM.
 - `POST /api/translate`: Context-aware text translation with multi-tier fallback.
 - `POST /api/asr`: Vietnamese speech-to-text multipart audio endpoint.
-- `POST /api/ocr`: Two-stage image text extraction and contextual translation.
+- `POST /api/ocr`: Image text extraction with TranslateGemma vision (OCR-only by default; send `include_translation=true` for contextual translation in the same call; 503 when the mmproj vision encoder is not loaded).
 - `POST /api/tts`: Hybrid speech synthesis and CPU voice cloning.
 - `WebSocket /ws/stream`: Bi-directional real-time speech and token streaming.
 

@@ -1,6 +1,7 @@
 """Translation Adapter wrapping TranslateGemma 4B GGUF with context."""
 from __future__ import annotations
 
+import base64
 import logging
 import threading
 from collections.abc import Generator
@@ -146,6 +147,26 @@ def _neutralize_delimiters(value: str) -> str:
     )
 
 
+MMPROJ_FILENAMES = (
+    "translategemma-4b-it.mmproj-f16.gguf",
+    "translategemma-4b-it.mmproj-Q8_0.gguf",
+)
+
+
+def image_to_data_url(image_bytes: bytes) -> str:
+    """Wrap raw image bytes in the data URL shape llama-cpp's vision handler reads."""
+    if image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        mime = "image/png"
+    elif image_bytes.startswith(b"\xff\xd8\xff"):
+        mime = "image/jpeg"
+    elif image_bytes[:4] == b"RIFF" and image_bytes[8:12] == b"WEBP":
+        mime = "image/webp"
+    else:
+        mime = "image/octet-stream"
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+    return f"data:{mime};base64,{encoded}"
+
+
 class TranslationValidationError(RuntimeError):
     """Raised when the model answers instead of translating."""
 
@@ -157,7 +178,8 @@ class TranslationAdapter:
         self.model_path = model_path or self._resolve_model_path()
         self.device = settings.effective_device()
         self._llm = None
-        self._ocr = None
+        self._chat_handler = None
+        self._mmproj_path: Path | None = None
         self._lock = threading.Lock()
         self._load_lock = threading.Lock()
         self._actual_device = "unloaded"
@@ -213,6 +235,111 @@ class TranslationAdapter:
                 return p.resolve()
         return None
 
+    def _resolve_mmproj_path(self) -> Path | None:
+        """Find the vision encoder next to the configured GGUF or in the models dir."""
+        candidates: list[Path] = []
+        if settings.GEMMA_MMPROJ_PATH.strip():
+            candidates.append(Path(settings.GEMMA_MMPROJ_PATH))
+        model_dir = Path(self.model_path).parent if self.model_path else None
+        if model_dir is not None:
+            candidates.extend(model_dir / name for name in MMPROJ_FILENAMES)
+        candidates.extend(Path("./models/gemma") / name for name in MMPROJ_FILENAMES)
+        for candidate in candidates:
+            if candidate and candidate.exists():
+                return candidate.resolve()
+        return None
+
+    @property
+    def vision_available(self) -> bool:
+        """True when the loaded model has a vision encoder attached."""
+        return self._llm is not None and self._chat_handler is not None
+
+    def _build_vision_handler(self, *, use_gpu: bool):
+        """Create the multimodal chat handler, or return None when unavailable."""
+        mmproj_path = self._resolve_mmproj_path()
+        if mmproj_path is None:
+            logger.error(
+                "TranslateGemma vision encoder (mmproj) not found (%s); "
+                "POST /api/ocr will return 503 until it is installed.",
+                settings.GEMMA_MMPROJ_PATH,
+            )
+            return None
+
+        try:
+            from llama_cpp.llama_chat_format import MTMDChatHandler
+        except Exception as exc:  # noqa: BLE001 - any import failure means no vision
+            logger.error(
+                "llama-cpp-python has no multimodal support (%s); POST /api/ocr "
+                "will return 503.",
+                exc,
+            )
+            return None
+
+        class TranslateGemmaChatHandler(MTMDChatHandler):
+            """MTMD handler that keeps TranslateGemma's language-code content keys."""
+
+            @staticmethod
+            def _convert_content_part_for_template(part, media_marker):
+                if isinstance(part, dict) and part.get("type") == "image_url":
+                    converted = {"type": "text", "text": media_marker}
+                    for key in ("source_lang_code", "target_lang_code"):
+                        if key in part:
+                            converted[key] = part[key]
+                    return converted
+                return part
+
+        try:
+            handler = TranslateGemmaChatHandler(
+                clip_model_path=str(mmproj_path), verbose=False, use_gpu=use_gpu
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Failed to initialise the TranslateGemma vision handler: %s", exc)
+            return None
+
+        self._mmproj_path = mmproj_path
+        logger.info("TranslateGemma vision encoder ready: %s (use_gpu=%s)", mmproj_path, use_gpu)
+        return handler
+
+    def _release_vision_encoder_locked(self) -> None:
+        """Free the lazily-loaded mmproj/clip context after an OCR call.
+
+        ``MTMDChatHandler`` initialises the vision context on first use and keeps
+        it resident until the whole ``Llama`` object is closed, so without this
+        the encoder (~0.8 GB) stays on the GPU for the rest of the session even
+        when nobody calls OCR again. We free it explicitly and clear the handler
+        field; the library's own ``mtmd_free`` callback checks for ``None`` and
+        becomes a no-op, so there is no double free. The next OCR reloads it.
+
+        Caller must hold ``self._lock``.
+        """
+        handler = self._chat_handler
+        if handler is None:
+            return
+        ctx = getattr(handler, "mtmd_ctx", None)
+        if ctx is None:
+            return
+        try:
+            handler._mtmd_cpp.mtmd_free(ctx)
+            logger.debug("TranslateGemma vision encoder released (VRAM freed).")
+        except Exception:  # noqa: BLE001 - never fail an OCR result over cleanup
+            logger.debug("Failed to release the vision encoder context", exc_info=True)
+        finally:
+            # Prevent the close-time callback from freeing the same pointer twice.
+            handler.mtmd_ctx = None
+
+    def _create_llm(self, n_ctx: int, n_gpu_layers: int, chat_handler):
+        """Instantiate llama.cpp with an optional vision handler."""
+        from llama_cpp import Llama
+
+        kwargs = {"chat_handler": chat_handler} if chat_handler is not None else {}
+        return Llama(
+            model_path=str(self.model_path),
+            n_ctx=n_ctx,
+            n_gpu_layers=n_gpu_layers,
+            verbose=False,
+            **kwargs,
+        )
+
     def load(self) -> None:
         """Load llama-cpp model once, even when called concurrently."""
         if self._llm is not None:
@@ -234,7 +361,6 @@ class TranslationAdapter:
 
         try:
             import llama_cpp
-            from llama_cpp import Llama
         except Exception as exc:
             self._actual_device = "unavailable"
             self._fallback_reason = "llama_cpp_unavailable"
@@ -261,37 +387,44 @@ class TranslationAdapter:
         elif not requested_gpu:
             self._fallback_reason = "cpu_requested" if settings.DEVICE == "cpu" else "cuda_unavailable"
 
+        chat_handler = self._build_vision_handler(use_gpu=n_gpu != 0)
+
         logger.info("Loading TranslateGemma GGUF: %s (n_gpu_layers=%s)...", self.model_path, n_gpu)
-        try:
-            self._llm = Llama(
-                model_path=str(self.model_path),
-                n_ctx=settings.GEMMA_N_CTX,
-                n_gpu_layers=n_gpu,
-                verbose=False,
-            )
-        except Exception as exc:
-            if n_gpu == 0:
-                self._actual_device = "unavailable"
-                self._fallback_reason = "model_load_failed"
-                logger.error("Failed to load TranslateGemma: %s", exc)
-                self._llm = None
-                return
-            logger.warning("GPU Llama load failed (%s). Falling back to CPU...", exc)
-            self._fallback_reason = "gpu_load_failed"
-            n_gpu = 0
+        # 1) requested settings, 2) text-only when vision breaks loading, 3) CPU.
+        attempts = [(settings.GEMMA_N_CTX, n_gpu, chat_handler)]
+        if chat_handler is not None:
+            attempts.append((settings.GEMMA_N_CTX, n_gpu, None))
+        if n_gpu != 0:
+            attempts.append((min(settings.GEMMA_N_CTX, 2048), 0, None))
+
+        self._llm = None
+        last_error: Exception | None = None
+        for ctx, layers, handler in attempts:
             try:
-                self._llm = Llama(
-                    model_path=str(self.model_path),
-                    n_ctx=min(settings.GEMMA_N_CTX, 2048),
-                    n_gpu_layers=0,
-                    verbose=False,
+                self._llm = self._create_llm(ctx, layers, handler)
+                self._chat_handler = handler
+                n_gpu = layers
+                break
+            except Exception as exc:  # noqa: BLE001 - try the next fallback
+                last_error = exc
+                logger.warning(
+                    "TranslateGemma load attempt failed (n_ctx=%s, n_gpu_layers=%s, vision=%s): %s",
+                    ctx,
+                    layers,
+                    handler is not None,
+                    exc,
                 )
-            except Exception as cpu_exc:
-                self._actual_device = "unavailable"
-                self._fallback_reason = "model_load_failed"
-                logger.error("CPU fallback also failed: %s", cpu_exc)
-                self._llm = None
-                return
+
+        if self._llm is None:
+            self._actual_device = "unavailable"
+            self._fallback_reason = "model_load_failed"
+            logger.error("Failed to load TranslateGemma: %s", last_error)
+            return
+
+        if requested_gpu and n_gpu == 0:
+            self._fallback_reason = self._fallback_reason or "gpu_load_failed"
+        if chat_handler is not None and self._chat_handler is None:
+            self._fallback_reason = self._fallback_reason or "vision_unavailable"
 
         self._n_gpu_layers = n_gpu
         self._actual_device = "cuda" if n_gpu != 0 else "cpu"
@@ -516,6 +649,60 @@ class TranslationAdapter:
         if isinstance(res, tuple):
             return res
         return res, "unknown"
+
+    def extract_text_from_image(self, image_bytes: bytes, source_language: str) -> str:
+        """Read the text inside a photo with the model's vision encoder.
+
+        Returns an empty string when the image contains no readable text.
+        TranslateGemma only renders two kinds of user turns: text translation and
+        image-plus-translation. The image turn is therefore sent with the same
+        source and target language; translating a language into itself makes the
+        model echo the text it sees, which is what the OCR stage needs.
+        """
+        self.load()
+        if self._llm is None:
+            raise RuntimeError(
+                "TranslateGemma model is not loaded. Please verify GEMMA_GGUF_PATH."
+            )
+        if self._chat_handler is None:
+            raise RuntimeError(
+                "TranslateGemma vision encoder (mmproj) is not loaded. "
+                "Please verify GEMMA_MMPROJ_PATH."
+            )
+
+        language = _language_code(source_language) or source_language.strip()
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": image_to_data_url(image_bytes)},
+                        "source_lang_code": language,
+                        "target_lang_code": language,
+                    }
+                ],
+            }
+        ]
+
+        with self._lock:
+            try:
+                output = self._llm.create_chat_completion(
+                    messages=messages,
+                    max_tokens=MAX_NEW_TOKENS,
+                    temperature=0.0,
+                    top_p=1.0,
+                    stop=["<end_of_turn>", "<start_of_turn>"],
+                )
+            finally:
+                # Free the ~0.8 GB vision context once the photo is read so it
+                # does not stay resident on the GPU while the app sits idle.
+                self._release_vision_encoder_locked()
+
+        text = (output["choices"][0]["message"]["content"] or "").strip()
+        # A blank photo is a successful read with nothing in it, not a failure:
+        # the route returns 200 with an empty ``extracted_text`` in that case.
+        return text
 
     def _retry_after_guard_locked(
         self,
