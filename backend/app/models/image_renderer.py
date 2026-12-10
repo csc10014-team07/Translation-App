@@ -196,6 +196,15 @@ def _wrap_text(draw, text: str, font, max_width: int) -> list[str]:
     return result
 
 
+def _ellipsize(draw, text: str, font, max_width: int) -> str:
+    """Shorten ``text`` so it fits ``max_width`` and ends with an ellipsis."""
+    ellipsis = "\u2026"
+    trimmed = text.rstrip()
+    while trimmed and draw.textlength(f"{trimmed}{ellipsis}", font=font) > max_width:
+        trimmed = trimmed[:-1].rstrip()
+    return f"{trimmed}{ellipsis}" if trimmed else ""
+
+
 def _fit_text(
     draw,
     text: str,
@@ -204,7 +213,14 @@ def _fit_text(
     font_path: str | None,
     max_size: int = _MAX_FONT_SIZE,
 ) -> tuple[Any, list[str], int, int]:
-    """Shrink the font until the wrapped translation fits inside the box."""
+    """Shrink the font until the wrapped translation fits inside the box.
+
+    A translation can be far longer than the source line (for example a short
+    Chinese label rendered into Vietnamese). When even the smallest readable
+    size needs more lines than the box holds, the extra lines are dropped and
+    the last visible line ends with an ellipsis instead of running below the
+    box.
+    """
     size = max(_MIN_FONT_SIZE, min(max_size, int(box_height * 0.9)))
     font = _load_font(font_path, size)
     lines = _wrap_text(draw, text, font, box_width)
@@ -216,17 +232,25 @@ def _fit_text(
         font = _load_font(font_path, size)
         lines = _wrap_text(draw, text, font, box_width)
         line_height = max(1, int(size * 1.2))
+    visible = max(1, box_height // line_height)
+    if len(lines) > visible:
+        lines = lines[:visible]
+        lines[-1] = _ellipsize(draw, lines[-1], font, box_width)
+        lines = [line for line in lines if line]
     return font, lines, line_height, len(lines) * line_height
 
 
 def _draw_region(
-    draw,
+    image,
     text: str,
     quad: list[list[int]],
     font_path: str | None,
     colour: tuple[int, int, int],
     max_size: int = _MAX_FONT_SIZE,
 ) -> None:
+    """Draw ``text`` wrapped inside ``quad``, clipped to the box edges."""
+    from PIL import Image, ImageDraw
+
     xs = [point[0] for point in quad]
     ys = [point[1] for point in quad]
     left, right, top, bottom = min(xs), max(xs), min(ys), max(ys)
@@ -234,21 +258,27 @@ def _draw_region(
     box_height = bottom - top
     if box_width < _MIN_BOX_SIDE or box_height < _MIN_BOX_SIDE:
         return
+    draw = ImageDraw.Draw(image)
     font, lines, line_height, text_height = _fit_text(
         draw, text, box_width, box_height, font_path, max_size
     )
     if not lines:
         return
-    y = top + max(0, (box_height - text_height) // 2)
+    # Paint on a box-sized layer: glyph ascenders and descenders are cut at the
+    # box edge instead of covering the lines below the paragraph.
+    layer = Image.new("RGBA", (box_width, box_height), (0, 0, 0, 0))
+    layer_draw = ImageDraw.Draw(layer)
+    y = max(0, (box_height - text_height) // 2)
     spacing = max(0, line_height - getattr(font, "size", line_height))
-    draw.multiline_text(
-        (left, y),
+    layer_draw.multiline_text(
+        (0, y),
         "\n".join(lines),
         font=font,
-        fill=colour,
+        fill=(*colour, 255),
         spacing=spacing,
         align="left",
     )
+    image.paste(layer, (left, top), layer)
 
 
 def render_translated_image(
@@ -275,7 +305,7 @@ def render_translated_image(
     try:
         import cv2
         import numpy as np
-        from PIL import Image, ImageDraw
+        from PIL import Image
     except Exception as exc:  # noqa: BLE001 - renderer is a best-effort stage
         logger.warning("Image renderer dependencies unavailable: %s", exc)
         return None
@@ -302,14 +332,13 @@ def render_translated_image(
             canvas = cv2.cvtColor(inpainted, cv2.COLOR_BGR2RGB)
 
         rendered = Image.fromarray(canvas)
-        draw = ImageDraw.Draw(rendered)
         for quad, translation in zip(quads, translations, strict=False):
             text = " ".join(str(translation).split())
             if quad is None or not text:
                 continue
             selected_font = font_path or _find_font_path(target_language, text)
             colour = _text_colour(rgb, quad)
-            _draw_region(draw, text, quad, selected_font, colour)
+            _draw_region(rendered, text, quad, selected_font, colour)
 
         output = io.BytesIO()
         rendered.save(output, format="PNG")
@@ -344,7 +373,7 @@ def render_translated_blocks(
     try:
         import cv2
         import numpy as np
-        from PIL import Image, ImageDraw
+        from PIL import Image
     except Exception as exc:  # noqa: BLE001 - renderer is a best-effort stage
         logger.warning("Image renderer dependencies unavailable: %s", exc)
         return None
@@ -386,7 +415,6 @@ def render_translated_blocks(
             canvas = cv2.cvtColor(inpainted, cv2.COLOR_BGR2RGB)
 
         rendered = Image.fromarray(canvas)
-        draw = ImageDraw.Draw(rendered)
         for quad, text, member_count in prepared:
             top = min(point[1] for point in quad)
             bottom = max(point[1] for point in quad)
@@ -395,7 +423,7 @@ def render_translated_blocks(
             max_size = max(_MIN_FONT_SIZE, (bottom - top) // max(1, member_count))
             selected_font = font_path or _find_font_path(target_language, text)
             colour = _text_colour(rgb, quad)
-            _draw_region(draw, text, quad, selected_font, colour, max_size=max_size)
+            _draw_region(rendered, text, quad, selected_font, colour, max_size=max_size)
 
         output = io.BytesIO()
         rendered.save(output, format="PNG")

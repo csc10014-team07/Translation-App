@@ -167,3 +167,42 @@ def test_text_colour_follows_background_brightness():
 
     assert image_renderer._text_colour(dark, quad) == (255, 255, 255)
     assert image_renderer._text_colour(light, quad) == (0, 0, 0)
+
+
+def test_long_translation_never_paints_outside_the_block_box():
+    """A translation longer than its box must stop at the box edge.
+
+    A short source line translated into a longer language used to draw below
+    the paragraph and cover the lines underneath.
+    """
+    import numpy as np
+
+    source = _source_image()
+    block = _block(16, 44, 330, 104, [0], "A much longer translation " * 20)
+
+    rendered = image_renderer.render_translated_blocks(source, [_region()], [block], "en")
+
+    assert rendered is not None
+    with Image.open(io.BytesIO(rendered)) as after:
+        dark = np.asarray(after.convert("L")) < 128
+    outside = dark.copy()
+    outside[44:104, 16:330] = False
+    assert not outside.any()
+
+
+def test_fit_text_marks_the_cut_when_the_minimum_font_still_overflows():
+    """The last visible line ends with an ellipsis instead of running over."""
+    draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
+
+    font, lines, line_height, text_height = image_renderer._fit_text(
+        draw,
+        "Dich mot doan rat dai vao mot hop nho " * 12,
+        150,
+        24,
+        None,
+    )
+
+    assert font.size == image_renderer._MIN_FONT_SIZE
+    assert text_height <= 24
+    assert len(lines) == max(1, 24 // line_height)
+    assert lines[-1].endswith("\u2026")
