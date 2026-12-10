@@ -5,7 +5,9 @@ Model download helper script.
 Downloads the required model weights into local storage / cache:
 1. PhoASR-whisper-small -> models/phoasr
 2. TranslateGemma 4B GGUF (Q5_K_M) -> models/gemma/translategemma-4b-it.Q5_K_M.gguf
-3. Pocket TTS (multi-language checkpoints) -> Hugging Face cache (~/.cache/huggingface/hub/)
+3. TranslateGemma vision encoder (mmproj F16) -> models/gemma/translategemma-4b-it.mmproj-f16.gguf
+   (required by POST /api/ocr; without it photo OCR returns 503)
+4. Pocket TTS (multi-language checkpoints) -> Hugging Face cache (~/.cache/huggingface/hub/)
 """
 import argparse
 import shutil
@@ -55,35 +57,57 @@ def download_phoasr(target_dir: Path) -> None:
         )
 
 
-def download_gemma_gguf(target_file: Path) -> None:
-    """Download TranslateGemma 4B GGUF (Q5_K_M quantization)."""
-    repo_id = "mradermacher/translategemma-4b-it-GGUF"
-    filename = "translategemma-4b-it.Q5_K_M.gguf"
+GEMMA_REPO_ID = "mradermacher/translategemma-4b-it-GGUF"
+GEMMA_GGUF_FILENAME = "translategemma-4b-it.Q5_K_M.gguf"
+GEMMA_MMPROJ_FILENAME = "translategemma-4b-it.mmproj-f16.gguf"
+# A partial/corrupt download is far smaller than the real files
+# (GGUF ~2.8 GB, mmproj F16 ~0.85 GB), so anything below this is re-fetched.
+_MIN_MODEL_BYTES = 1024 * 1024 * 100
+
+
+def _download_gemma_file(filename: str, target_file: Path, label: str) -> None:
+    """Download one file from the TranslateGemma GGUF repo, skipping complete files."""
     target_dir = target_file.parent
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"\n[2/3] Downloading TranslateGemma 4B GGUF ({filename}) from {repo_id}...")
-    if target_file.exists() and target_file.stat().st_size > 1024 * 1024 * 100:
+    print(f"\nDownloading {label} ({filename}) from {GEMMA_REPO_ID}...")
+    if target_file.exists() and target_file.stat().st_size > _MIN_MODEL_BYTES:
         print(f"File already exists: {target_file} ({target_file.stat().st_size / (1024*1024):.1f} MB)")
         return
 
     try:
         downloaded_path = hf_hub_download(
-            repo_id=repo_id,
+            repo_id=GEMMA_REPO_ID,
             filename=filename,
             local_dir=str(target_dir),
         )
         downloaded_p = Path(downloaded_path)
         if downloaded_p.resolve() != target_file.resolve():
             shutil.move(str(downloaded_p), str(target_file))
-        print(f"TranslateGemma GGUF ready at: {target_file}")
+        print(f"{label} ready at: {target_file}")
     except Exception as exc:
         print(
-            f"Failed to auto-download TranslateGemma GGUF: {exc}\n"
-            "If gated or restricted, you can manually download the Q5_K_M GGUF from:\n"
-            f"  https://huggingface.co/{repo_id}\n"
+            f"Failed to auto-download {label}: {exc}\n"
+            "If gated or restricted, you can manually download it from:\n"
+            f"  https://huggingface.co/{GEMMA_REPO_ID}\n"
             f"and place it at: {target_file}"
         )
+
+
+def download_gemma_gguf(target_file: Path) -> None:
+    """Download TranslateGemma 4B GGUF (Q5_K_M) and its vision encoder (mmproj).
+
+    The mmproj file must land next to the GGUF: it is the default
+    ``GEMMA_MMPROJ_PATH`` and the adapter also resolves it from the GGUF
+    directory. Both files are fetched even when the GGUF already exists,
+    so running this on a machine with only the GGUF still provisions OCR.
+    """
+    _download_gemma_file(GEMMA_GGUF_FILENAME, target_file, "TranslateGemma 4B GGUF")
+    _download_gemma_file(
+        GEMMA_MMPROJ_FILENAME,
+        target_file.parent / GEMMA_MMPROJ_FILENAME,
+        "TranslateGemma vision encoder (mmproj)",
+    )
 
 
 def download_pocket_tts(languages: list[str]) -> None:
