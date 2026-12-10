@@ -24,7 +24,11 @@ import PrimaryButton from '../components/PrimaryButton';
 import OutlineButton from '../components/OutlineButton';
 import RegionSelectModal from '../components/RegionSelectModal';
 import { strings } from '../constants/strings';
-import { useTranslationStore, isNetworkError } from '../store/translationStore';
+import {
+  useTranslationStore,
+  describeOcrFailure,
+  type OcrFailure,
+} from '../store/translationStore';
 import { Region } from '../utils/regionMath';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
@@ -46,6 +50,13 @@ const FRAME_COLOR: Record<CamState, string> = {
   noPermission: cameraColors.frameWhite,
 };
 
+/** Lỗi mặc định khi OCR không trả về chữ nào: gợi ý chụp lại. */
+const EMPTY_OCR_FAILURE: OcrFailure = {
+  title: strings.camera.failTitle,
+  message: strings.camera.failHint,
+  serverIssue: false,
+};
+
 export default function CameraScreen({ navigation }: CameraScreenProps) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
@@ -56,7 +67,8 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const [camState, setCamState] = useState<CamState>('ready');
   const [torchOn, setTorchOn] = useState(false);
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string>(strings.camera.failHint);
+  // Tiêu đề + lời nhắn của panel lỗi (phân biệt lỗi chụp với lỗi máy chủ).
+  const [ocrFailure, setOcrFailure] = useState<OcrFailure>(EMPTY_OCR_FAILURE);
   // Ảnh vừa chụp/chọn đang chờ người dùng chọn vùng — CHƯA gửi OCR.
   const [pendingImage, setPendingImage] = useState<{
     uri: string;
@@ -143,7 +155,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     if (camState === 'processing') {
       ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
       setCapturedUri(null);
-      setErrorMessage(strings.camera.failHint);
+      setOcrFailure(EMPTY_OCR_FAILURE);
       setCamState('ready');
     }
   }, [inputLanguage, camState]);
@@ -156,7 +168,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       ocrLanguageRef.current = inputLanguage;
 
       setCapturedUri(uri);
-      setErrorMessage(strings.camera.failHint);
+      setOcrFailure(EMPTY_OCR_FAILURE);
       setPendingImage({ uri, width, height, source });
       turnOffTorch();
     },
@@ -172,7 +184,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
       const session = ocrSessionRef.current + 1;
       ocrSessionRef.current = session;
       setPendingImage(null);
-      setErrorMessage(strings.camera.failHint);
+      setOcrFailure(EMPTY_OCR_FAILURE);
       setCamState('processing');
 
       void (async () => {
@@ -185,13 +197,12 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
             return;
           }
           // Chữ rỗng → lỗi "không nhận dạng được".
-          setErrorMessage(strings.camera.failHint);
+          setOcrFailure(EMPTY_OCR_FAILURE);
           setCamState('error');
         } catch (e) {
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
-          setErrorMessage(
-            isNetworkError(e) ? strings.error.network : strings.camera.failHint,
-          );
+          // Phân biệt lỗi chụp ảnh với lỗi máy chủ (503 thiếu vision encoder...).
+          setOcrFailure(describeOcrFailure(e));
           setCamState('error');
         }
       })();
@@ -204,7 +215,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
     setPendingImage(null);
     setCapturedUri(null);
-    setErrorMessage(strings.camera.failHint);
+    setOcrFailure(EMPTY_OCR_FAILURE);
     setCamState('ready');
   }, []);
 
@@ -432,12 +443,12 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                 />
                 <View style={styles.errorTextCol}>
                   <ThemedText style={[styles.errorTitle, { color: cameraColors.text }]}>
-                    {strings.camera.failTitle}
+                    {ocrFailure.title}
                   </ThemedText>
                   <ThemedText
                     style={[styles.errorBody, { color: cameraColors.descText, marginTop: vs(4) }]}
                   >
-                    {errorMessage}
+                    {ocrFailure.message}
                   </ThemedText>
                 </View>
               </View>
@@ -450,6 +461,18 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                   onPress={handleRetake}
                 />
               </View>
+
+              {/* Lỗi phía máy chủ: chụp lại cũng không đổi được → mời nhập chữ. */}
+              {ocrFailure.serverIssue && (
+                <View style={{ marginTop: vs(10) }}>
+                  <OutlineButton
+                    label={strings.camera.typeInstead}
+                    iconLeft="create-outline"
+                    tone="dark"
+                    onPress={handleClose}
+                  />
+                </View>
+              )}
             </View>
           )}
         </>
