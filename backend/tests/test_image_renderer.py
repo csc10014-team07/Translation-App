@@ -169,103 +169,25 @@ def test_text_colour_follows_background_brightness():
     assert image_renderer._text_colour(light, quad) == (0, 0, 0)
 
 
-def test_translation_never_covers_the_block_below():
+def test_long_translation_never_paints_outside_the_block_box():
     """A translation longer than its box must stop at the box edge.
 
-    The page is too short to grow the box, so the text has to be cut instead
-    of running below the paragraph.
+    A short source line translated into a longer language used to draw below
+    the paragraph and cover the lines underneath.
     """
     import numpy as np
 
     source = _source_image()
     block = _block(16, 44, 330, 104, [0], "A much longer translation " * 20)
-    # A second block right below leaves no free space to grow into.
-    neighbour = _block(16, 108, 330, 156, [], "")
-    neighbour_region = {
-        "text": "",
-        "points": [[16, 108], [330, 108], [330, 156], [16, 156]],
-        "left": 16.0,
-        "top": 108.0,
-        "right": 330.0,
-        "bottom": 156.0,
-    }
 
-    rendered = image_renderer.render_translated_blocks(
-        source, [_region(), neighbour_region], [block, neighbour], "en"
-    )
+    rendered = image_renderer.render_translated_blocks(source, [_region()], [block], "en")
 
     assert rendered is not None
     with Image.open(io.BytesIO(rendered)) as after:
         dark = np.asarray(after.convert("L")) < 128
-    assert not dark[108:, 16:330].any()
-
-
-def _tall_source() -> bytes:
-    """A 420x400 page with one source line near the top."""
-    image = Image.new("RGB", (420, 400), color=(255, 255, 255))
-    draw = ImageDraw.Draw(image)
-    try:
-        font = ImageFont.truetype("arial.ttf", 36)
-    except OSError:  # pragma: no cover - headless CI without Arial
-        font = ImageFont.load_default()
-    draw.text((20, 50), "Xin chao ban", fill=(0, 0, 0), font=font)
-    buffer = io.BytesIO()
-    image.save(buffer, format="PNG")
-    return buffer.getvalue()
-
-
-def test_block_box_grows_when_the_translation_needs_more_lines():
-    """A longer translation takes the free space below instead of shrinking."""
-    import numpy as np
-
-    block = _block(16, 44, 330, 104, [0], "A much longer translation " * 3)
-
-    rendered = image_renderer.render_translated_blocks(
-        _tall_source(), [_region()], [block], "en"
-    )
-
-    assert rendered is not None
-    with Image.open(io.BytesIO(rendered)) as after:
-        dark = np.asarray(after.convert("L")) < 128
-    # The original box ends at y=104; the grown box draws below it.
-    assert dark[110:, :].any()
-
-
-def test_expand_block_quad_stops_before_the_neighbour_below():
-    quad = [[16, 44], [330, 44], [330, 104], [16, 104]]
-    blockers = [(16, 200, 330, 240)]
-
-    grown = image_renderer._expand_block_quad(
-        quad, "mot ban dich rat dai " * 40, None, 30, blockers, 420, 400
-    )
-
-    left, top, right, bottom = image_renderer._bounds(grown)
-    assert left == 16 and right == 330
-    assert top <= 44
-    assert bottom < 200
-
-
-def test_expand_block_quad_keeps_a_box_that_already_fits():
-    quad = [[16, 44], [330, 44], [330, 104], [16, 104]]
-
-    grown = image_renderer._expand_block_quad(quad, "Hello friend", None, 30, [], 420, 400)
-
-    assert grown == quad
-
-
-def test_expand_block_quad_uses_the_space_above_when_the_below_is_taken():
-    """Growth is vertical only and never crosses a neighbouring block."""
-    quad = [[16, 260], [330, 260], [330, 320], [16, 320]]
-    blockers = [(16, 340, 330, 400)]
-
-    grown = image_renderer._expand_block_quad(
-        quad, "mot ban dich rat dai " * 40, None, 60, blockers, 420, 420
-    )
-
-    left, top, right, bottom = image_renderer._bounds(grown)
-    assert left == 16 and right == 330
-    assert top < 260
-    assert bottom <= 320
+    outside = dark.copy()
+    outside[44:104, 16:330] = False
+    assert not outside.any()
 
 
 def test_fit_text_marks_the_cut_when_the_minimum_font_still_overflows():
