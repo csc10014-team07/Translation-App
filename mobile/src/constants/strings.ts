@@ -191,6 +191,15 @@ export const strings = {
       )}. Hãy chọn Dịch từ: ${joinWithHoac(labelsSupporting('supportsOcr'))}.`,
   },
 
+  regionSelect: {
+    title: 'Chọn vùng cần dịch',
+    hint: 'Kéo khung để chọn đúng phần chữ cần dịch. Chỉ vùng trong khung được gửi đi nhận dạng.',
+    confirm: 'Dịch vùng này',
+    wholeImage: 'Dịch cả ảnh',
+    cancelCamera: 'Chụp lại',
+    cancelLibrary: 'Chọn ảnh khác',
+  },
+
   accessibility: {
     toggleTheme: 'Đổi giao diện sáng tối',
     clear: 'Xoá văn bản',
