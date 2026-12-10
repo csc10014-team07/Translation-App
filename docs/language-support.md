@@ -127,8 +127,13 @@ vì `LANGUAGE_NAMES` map cả hai dạng (xem mục 2).
 - `detected_language` là mã chuẩn hoá từ `source_language`
   (`Japanese` / `ja-JP` → `ja`), không còn đoán bằng dấu.
 - `boxes` luôn là `[]` (vision chỉ trả text, không có toạ độ).
-- Stage 2 dịch: `target_language` rỗng → `vi→en`, còn lại `→vi`;
-  lỗi dịch → **HTTP 502**; `extracted_text` rỗng → bỏ qua dịch.
+- Mặc định **OCR-only**: không dịch trong cùng request. Gửi
+  `include_translation=true` mới chạy Stage 2 dịch (`target_language` rỗng →
+  `vi→en`, còn lại `→vi`; lỗi dịch → **HTTP 502**; `extracted_text` rỗng → bỏ
+  qua dịch). Mobile chụp ảnh dùng mặc định OCR-only rồi dịch một lần ở Home
+  với context của người dùng, tránh dịch 2 lần.
+- Ảnh luôn được chuẩn hoá hướng EXIF trước khi crop/đọc, kể cả khi không
+  chọn vùng — tránh chữ nằm ngang trên ảnh chụp dọc.
 
 ### 2.5. TTS (`/api/tts`) — **có** kiểm tra ngôn ngữ, chọn engine theo luật cứng
 

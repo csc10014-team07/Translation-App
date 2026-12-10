@@ -214,7 +214,7 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 - `GET /health`: Core health probe reporting device status and allocated GPU VRAM.
 - `POST /api/translate`: Context-aware text translation with multi-tier fallback.
 - `POST /api/asr`: Vietnamese speech-to-text multipart audio endpoint.
-- `POST /api/ocr`: Image text extraction with TranslateGemma vision and contextual translation (503 when the mmproj vision encoder is not loaded).
+- `POST /api/ocr`: Image text extraction with TranslateGemma vision (OCR-only by default; send `include_translation=true` for contextual translation in the same call; 503 when the mmproj vision encoder is not loaded).
 - `POST /api/tts`: Hybrid speech synthesis and CPU voice cloning.
 - `WebSocket /ws/stream`: Bi-directional real-time speech and token streaming.
 

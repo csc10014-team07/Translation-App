@@ -398,14 +398,16 @@ flowchart LR
     C --> D["POST /api/ocr"]
     D --> E["Giai đoạn 1: TranslateGemma vision/mmproj<br/>đọc chữ ra khỏi ảnh"]
     E --> F["source_language bắt buộc<br/>chuẩn hoá mã ngôn ngữ"]
-    F --> G["Giai đoạn 2: TranslateGemma<br/>dịch văn bản vừa đọc"]
-    G --> H["OCRResponse<br/>extracted_text + translated_text"]
+    F --> G["Giai đoạn 2 (tuỳ chọn): TranslateGemma<br/>dịch văn bản vừa đọc<br/>chỉ khi include_translation=true"]
+    G --> H["OCRResponse<br/>extracted_text (+ translated_text nếu bật)"]
     H --> I["Hiện trên HomeScreen (thẻ kết quả)"]
 ```
 
 > **"Hai giai đoạn" (two-stage) nghĩa là gì?** Giai đoạn 1 chỉ *đọc chữ* (không hiểu
-> nghĩa), giai đoạn 2 mới *hiểu và dịch*. Tách ra như vậy vì mỗi model làm 1 việc giỏi
-> hơn là 1 model làm tất cả.
+> nghĩa), giai đoạn 2 mới *hiểu và dịch*. Mặc định `/api/ocr` chỉ chạy giai đoạn 1
+> (OCR-only) để mobile dịch đúng 1 lần ở Home với context của người dùng; gửi
+> `include_translation=true` mới chạy giai đoạn 2 trong cùng request. Ảnh luôn được
+> xoay theo EXIF trước khi đọc/crop, kể cả khi dịch cả ảnh.
 
 ### 4.4 Luồng 4 — Real-time streaming (phức tạp nhất)
 
