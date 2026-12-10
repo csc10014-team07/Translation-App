@@ -74,6 +74,9 @@ class ModelManager:
                     engine=getattr(settings, "OCR_ENGINE", "rapidocr"),
                     paddle_lang=getattr(settings, "OCR_PADDLE_LANG", "en"),
                     paddle_enable_mkldnn=getattr(settings, "OCR_PADDLE_ENABLE_MKLDNN", False),
+                    auto_fallback=getattr(settings, "OCR_AUTO_FALLBACK", True),
+                    fallback_min_items=getattr(settings, "OCR_FALLBACK_MIN_ITEMS", 2),
+                    fallback_min_chars=getattr(settings, "OCR_FALLBACK_MIN_CHARS", 12),
                 )
                 loop = asyncio.get_event_loop()
                 await loop.run_in_executor(None, self._ocr.load)
@@ -141,6 +144,9 @@ class ModelManager:
                 engine=getattr(settings, "OCR_ENGINE", "rapidocr"),
                 paddle_lang=getattr(settings, "OCR_PADDLE_LANG", "en"),
                 paddle_enable_mkldnn=getattr(settings, "OCR_PADDLE_ENABLE_MKLDNN", False),
+                auto_fallback=getattr(settings, "OCR_AUTO_FALLBACK", True),
+                fallback_min_items=getattr(settings, "OCR_FALLBACK_MIN_ITEMS", 2),
+                fallback_min_chars=getattr(settings, "OCR_FALLBACK_MIN_CHARS", 12),
             )
         return self._ocr
 

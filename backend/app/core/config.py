@@ -82,6 +82,10 @@ class Settings(BaseSettings):
     OCR_ENGINE: str = "rapidocr"
     OCR_PADDLE_LANG: str = "en"
     OCR_PADDLE_ENABLE_MKLDNN: bool = False
+    # Auto-fallback from RapidOCR to PaddleOCR when result looks weak/empty.
+    OCR_AUTO_FALLBACK: bool = True
+    OCR_FALLBACK_MIN_ITEMS: int = 2
+    OCR_FALLBACK_MIN_CHARS: int = 12
 
     # ── TTS options ────────────────────────────────────────────────────────
     EDGE_TTS_ENABLED: bool = True

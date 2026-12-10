@@ -296,6 +296,9 @@ class OCRAdapter:
         engine: str = _DEFAULT_OCR_ENGINE,
         paddle_lang: str = "en",
         paddle_enable_mkldnn: bool = False,
+        auto_fallback: bool = True,
+        fallback_min_items: int = 2,
+        fallback_min_chars: int = 12,
     ) -> None:
         self.engine = (engine or _DEFAULT_OCR_ENGINE).strip().lower()
         if self.engine not in _SUPPORTED_OCR_ENGINES:
@@ -303,6 +306,9 @@ class OCRAdapter:
             self.engine = _DEFAULT_OCR_ENGINE
         self.paddle_lang = paddle_lang or "en"
         self.paddle_enable_mkldnn = bool(paddle_enable_mkldnn)
+        self.auto_fallback = bool(auto_fallback)
+        self.fallback_min_items = max(1, int(fallback_min_items))
+        self.fallback_min_chars = max(1, int(fallback_min_chars))
         self._engine = None
         self._lock = threading.Lock()
 
@@ -323,16 +329,33 @@ class OCRAdapter:
                     self.paddle_lang,
                     self.paddle_enable_mkldnn,
                 )
-                # device='cpu' is explicit for PaddleOCR 3.x; unsupported kwargs are ignored by try/fallback.
-                try:
-                    self._engine = PaddleOCR(
-                        lang=self.paddle_lang,
-                        device="cpu",
-                        enable_mkldnn=self.paddle_enable_mkldnn,
-                    )
-                except TypeError:
-                    # Compatibility with older/newer PaddleOCR signatures.
-                    self._engine = PaddleOCR(lang=self.paddle_lang)
+                # Speed-focused defaults for this app: OCR boxes/text only.
+                # Disable document preprocessor/orientation/unwarping/textline orientation
+                # (these add significant latency on screenshots/photos with simple layout).
+                paddle_kwargs: dict[str, Any] = {
+                    "lang": self.paddle_lang,
+                    "device": "cpu",
+                    "enable_mkldnn": self.paddle_enable_mkldnn,
+                    "use_doc_orientation_classify": False,
+                    "use_doc_unwarping": False,
+                    "use_textline_orientation": False,
+                }
+                # Remove unsupported args for compatibility across PaddleOCR versions.
+                while True:
+                    try:
+                        self._engine = PaddleOCR(**paddle_kwargs)
+                        break
+                    except TypeError as te:
+                        msg = str(te)
+                        removed = False
+                        for key in list(paddle_kwargs.keys()):
+                            if key != "lang" and f"'{key}'" in msg:
+                                paddle_kwargs.pop(key, None)
+                                removed = True
+                        if not removed:
+                            # Last resort: minimal constructor.
+                            self._engine = PaddleOCR(lang=self.paddle_lang)
+                            break
                 logger.info("PaddleOCR ready.")
                 return
             except Exception as exc:
@@ -471,6 +494,73 @@ class OCRAdapter:
             if temp_path:
                 Path(temp_path).unlink(missing_ok=True)
 
+    def _score_result(self, items: list[dict[str, Any]], text: str) -> tuple[int, int, int]:
+        compact_chars = len(_normalize_text_key(text))
+        # Score favors more regions and more extracted chars (recall-oriented).
+        return (len(items), compact_chars, len(text.strip()))
+
+    def _is_weak_result(self, items: list[dict[str, Any]], text: str) -> bool:
+        compact_chars = len(_normalize_text_key(text))
+        return len(items) < self.fallback_min_items or compact_chars < self.fallback_min_chars
+
+    def _extract_with_current_engine(
+        self, image_bytes: bytes
+    ) -> tuple[str, str, list[Any], list[dict[str, Any]]]:
+        variants = _prepare_ocr_images(image_bytes)
+        # PaddleOCR 3.x pipeline is much heavier than RapidOCR on CPU.
+        # For speed, run the base image first and only use extra variants when needed.
+        if self.engine == "paddleocr" and len(variants) > 1:
+            base_first = [v for v in variants if v[0] == "base"]
+            others = [v for v in variants if v[0] != "base"]
+            variants = base_first + others
+
+        all_groups: list[list[dict[str, Any]]] = []
+        for idx, (variant_name, variant_bytes, sx, sy) in enumerate(variants):
+            try:
+                items = self._run_engine(variant_bytes)
+            except Exception as exc:
+                logger.warning("OCR pass '%s' (%s) failed: %s", variant_name, self.engine, exc)
+                continue
+            if not items:
+                continue
+            # Map boxes back to original-image coordinates for consistent overlay.
+            if sx != 1.0 or sy != 1.0:
+                scaled_items: list[dict[str, Any]] = []
+                for it in items:
+                    box = it.get("box") or []
+                    scaled_box = []
+                    for pt in box:
+                        try:
+                            scaled_box.append([float(pt[0]) * sx, float(pt[1]) * sy])
+                        except Exception:
+                            scaled_box.append(pt)
+                    scaled_items.append({**it, "box": scaled_box})
+                items = scaled_items
+            logger.info("OCR pass '%s' (%s) found %d text regions", variant_name, self.engine, len(items))
+            all_groups.append(items)
+
+            # Speed optimization: for PaddleOCR, stop after a good base result.
+            if self.engine == "paddleocr" and idx == 0 and len(items) >= 8:
+                logger.info(
+                    "PaddleOCR base pass produced %d regions; skipping extra variants for speed.",
+                    len(items),
+                )
+                break
+
+        merged = _merge_ocr_items(all_groups)
+        if not merged:
+            return "", "en", [], []
+
+        # Post-process text conservatively (fix missing ASCII spaces in menu/price lines).
+        for it in merged:
+            it["text"] = _postprocess_item_text(str(it.get("text", "")))
+
+        boxes = [it["box"] for it in merged]
+        # Join with newlines to preserve structure (menus, signs, multi-line).
+        full_text = "\n".join(str(it.get("text", "")).strip() for it in merged if str(it.get("text", "")).strip()).strip()
+        lang = detect_language(full_text)
+        return full_text, lang, boxes, merged
+
     def extract_text(
         self, image_input: bytes | str | Path
     ) -> tuple[str, str, list[Any], list[dict[str, Any]]]:
@@ -498,47 +588,36 @@ class OCRAdapter:
         else:
             image_bytes = Path(image_input).read_bytes()
 
-        variants = _prepare_ocr_images(image_bytes)
+        primary_text, primary_lang, primary_boxes, primary_items = self._extract_with_current_engine(image_bytes)
 
-        all_groups: list[list[dict[str, Any]]] = []
-        for variant_name, variant_bytes, sx, sy in variants:
+        # Auto-fallback: if RapidOCR result is weak, try PaddleOCR once (if available).
+        if self.auto_fallback and self.engine == "rapidocr" and self._is_weak_result(primary_items, primary_text):
+            logger.info(
+                "RapidOCR result looks weak (items=%d, chars=%d). Trying PaddleOCR fallback...",
+                len(primary_items),
+                len(_normalize_text_key(primary_text)),
+            )
+            fallback = OCRAdapter(
+                engine="paddleocr",
+                paddle_lang=self.paddle_lang,
+                paddle_enable_mkldnn=self.paddle_enable_mkldnn,
+                auto_fallback=False,
+            )
             try:
-                items = self._run_engine(variant_bytes)
+                fallback.load()
+                if fallback._engine is not None:
+                    fb_text, fb_lang, fb_boxes, fb_items = fallback._extract_with_current_engine(image_bytes)
+                    if self._score_result(fb_items, fb_text) > self._score_result(primary_items, primary_text):
+                        logger.info(
+                            "Using PaddleOCR fallback result (items=%d -> %d).",
+                            len(primary_items),
+                            len(fb_items),
+                        )
+                        return fb_text, fb_lang, fb_boxes, fb_items
             except Exception as exc:
-                logger.warning("OCR pass '%s' failed: %s", variant_name, exc)
-                continue
-            if not items:
-                continue
-            # Map boxes back to original-image coordinates for consistent overlay.
-            if sx != 1.0 or sy != 1.0:
-                scaled_items: list[dict[str, Any]] = []
-                for it in items:
-                    box = it.get("box") or []
-                    scaled_box = []
-                    for pt in box:
-                        try:
-                            scaled_box.append([float(pt[0]) * sx, float(pt[1]) * sy])
-                        except Exception:
-                            scaled_box.append(pt)
-                    scaled_items.append({**it, "box": scaled_box})
-                items = scaled_items
-            logger.info("OCR pass '%s' found %d text regions", variant_name, len(items))
-            all_groups.append(items)
+                logger.warning("PaddleOCR fallback failed: %s", exc)
 
-        merged = _merge_ocr_items(all_groups)
-        if not merged:
-            return "", "en", [], []
-
-        # Post-process text conservatively (fix missing ASCII spaces in menu/price lines).
-        for it in merged:
-            it["text"] = _postprocess_item_text(str(it.get("text", "")))
-
-        boxes = [it["box"] for it in merged]
-        # Join with newlines to preserve structure (menus, signs, multi-line).
-        full_text = "\n".join(str(it.get("text", "")).strip() for it in merged if str(it.get("text", "")).strip()).strip()
-        lang = detect_language(full_text)
-        return full_text, lang, boxes, merged
-
+        return primary_text, primary_lang, primary_boxes, primary_items
 
 _ocr_singleton: OCRAdapter | None = None
 
@@ -554,9 +633,26 @@ def get_ocr_adapter() -> OCRAdapter:
             "yes",
             "on",
         }
+        auto_fallback = os.getenv("OCR_AUTO_FALLBACK", "true").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        try:
+            fallback_min_items = int(os.getenv("OCR_FALLBACK_MIN_ITEMS", "2"))
+        except ValueError:
+            fallback_min_items = 2
+        try:
+            fallback_min_chars = int(os.getenv("OCR_FALLBACK_MIN_CHARS", "12"))
+        except ValueError:
+            fallback_min_chars = 12
         _ocr_singleton = OCRAdapter(
             engine=engine,
             paddle_lang=paddle_lang,
             paddle_enable_mkldnn=paddle_enable_mkldnn,
+            auto_fallback=auto_fallback,
+            fallback_min_items=fallback_min_items,
+            fallback_min_chars=fallback_min_chars,
         )
     return _ocr_singleton
