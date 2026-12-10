@@ -57,10 +57,11 @@ class VADSettings:
     min_speech_samples: int = 4800  # 300ms speech minimum
     stop_drain_timeout_s: float = 30.0
     # Near-streaming: refresh the partial ASR transcript while speech continues.
-    partial_interval_s: float = 1.2
-    partial_min_s: float = 1.0
+    # Tunable via env (backend/.env). Lower = text appears sooner, more ASR work.
+    partial_interval_s: float = settings.STREAM_PARTIAL_INTERVAL_S
+    partial_min_s: float = settings.STREAM_PARTIAL_MIN_S
     partial_max_s: float = 12.0
-    partial_min_growth_s: float = 0.6
+    partial_min_growth_s: float = settings.STREAM_PARTIAL_MIN_GROWTH_S
     keepalive_interval_s: float = 5.0
 
 

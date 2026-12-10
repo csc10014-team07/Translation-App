@@ -78,6 +78,13 @@ class Settings(BaseSettings):
     ASR_HALLUCINATION_FILTER: bool = True
     ASR_HALLUCINATION_MAX_REPEAT: int = 3
 
+    # ── Live streaming: near-streaming partial ASR cadence ─────────────────
+    # How often a partial transcript is refreshed while the user is still
+    # speaking. Lower values make text appear sooner but run ASR more often.
+    STREAM_PARTIAL_MIN_S: float = 0.6
+    STREAM_PARTIAL_INTERVAL_S: float = 0.7
+    STREAM_PARTIAL_MIN_GROWTH_S: float = 0.4
+
     # ── Online fallback ────────────────────────────────────────────────────
     ALLOW_ONLINE_FALLBACK: bool = False
 
