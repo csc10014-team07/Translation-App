@@ -12,45 +12,26 @@ interface OcrOverlaySource {
 }
 
 /**
- * Collapse every recognized line into one box covering the whole image.
+ * One overlay box per translated paragraph.
  *
- * The camera review used to draw one chip per detected line, which turned a
- * photo of a page into a grid of small boxes. A single box keeps the full
- * translation together and leaves the photo readable underneath.
+ * A block already carries the union box of its source lines and the translation
+ * of the whole sentence, so drawing the block keeps a wrapped paragraph
+ * together instead of cutting it into one chip per line. Older responses have
+ * no ``blocks``; those fall back to the detected lines.
  */
-export function buildWholeImageOverlay(
-  source: OcrOverlaySource,
-): OverlayLine | null {
-  const { imageWidth, imageHeight, lines, blocks } = source;
-  if (imageWidth <= 0 || imageHeight <= 0) return null;
-  if (lines.length === 0 && blocks.length === 0) return null;
-
-  const translated = (blocks.length > 0 ? blocks : lines)
-    .map((part) => part.translated_text.trim())
-    .filter(Boolean)
-    .join(' ');
-
-  // Font sizing scales from the number of source lines represented by the box,
-  // so a dense page keeps the translation at or below the original text size.
-  const lineCount = Math.max(
-    lines.length,
-    blocks.reduce((total, block) => total + block.line_indices.length, 0),
-    1,
-  );
-
-  return {
-    text: source.text,
-    translated_text: translated,
-    points: [
-      [0, 0],
-      [imageWidth, 0],
-      [imageWidth, imageHeight],
-      [0, imageHeight],
-    ],
-    left: 0,
-    top: 0,
-    right: imageWidth,
-    bottom: imageHeight,
-    line_indices: Array.from({ length: lineCount }, (_, index) => index),
-  };
+export function buildParagraphOverlays(source: OcrOverlaySource): OverlayLine[] {
+  const { lines, blocks } = source;
+  if (blocks.length > 0) {
+    return blocks.map((block) => ({
+      text: block.text,
+      translated_text: block.translated_text,
+      points: block.points,
+      left: block.left,
+      top: block.top,
+      right: block.right,
+      bottom: block.bottom,
+      line_indices: block.line_indices,
+    }));
+  }
+  return lines;
 }

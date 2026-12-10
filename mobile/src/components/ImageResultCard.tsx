@@ -13,7 +13,7 @@ import { useTheme } from '../theme/ThemeProvider';
 import { cameraColors } from '../theme/colors';
 import ThemedText from '../theme/ThemedText';
 import TranslatedTextOverlay from './TranslatedTextOverlay';
-import { buildWholeImageOverlay } from '../utils/ocrOverlay';
+import { buildParagraphOverlays } from '../utils/ocrOverlay';
 import { s, vs, ms } from '../utils/scale';
 
 /** Chiều cao tối đa vùng ảnh để thẻ kết quả không chiếm hết màn hình. */
@@ -32,8 +32,8 @@ interface Props {
 export default function ImageResultCard({ image, onShowText }: Props) {
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
-  // One box for the whole photo instead of one chip per recognized line.
-  const wholeImageLine = buildWholeImageOverlay(image);
+  // Mỗi đoạn văn một khung thay vì một chip cho mỗi dòng nhận dạng được.
+  const overlays = buildParagraphOverlays(image);
 
   const ratio =
     image.imageWidth > 0 && image.imageHeight > 0
@@ -81,9 +81,9 @@ export default function ImageResultCard({ image, onShowText }: Props) {
           style={StyleSheet.absoluteFill}
           resizeMode="contain"
         />
-        {wholeImageLine ? (
+        {overlays.length > 0 ? (
           <TranslatedTextOverlay
-            lines={[wholeImageLine]}
+            lines={overlays}
             imageWidth={image.imageWidth}
             imageHeight={image.imageHeight}
             containerWidth={width}

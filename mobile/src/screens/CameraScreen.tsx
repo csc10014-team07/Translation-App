@@ -31,7 +31,7 @@ import { useTranslationStore, isNetworkError } from '../store/translationStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { getHttpStatus } from '../services/api';
 import type { OCRBlock, OCRBox, OCRLine } from '../services/api';
-import { buildWholeImageOverlay } from '../utils/ocrOverlay';
+import { buildParagraphOverlays } from '../utils/ocrOverlay';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
 type CamState = 'ready' | 'processing' | 'detected' | 'error' | 'noPermission';
@@ -141,8 +141,8 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     ocrResult.lines.length > 0 &&
     !ocrResult.lines.some((line) => line.translated_text.trim());
   const selectedHasTranslation = Boolean(selectedLine?.translated_text.trim());
-  // Một khung duy nhất phủ toàn ảnh: kết quả quét không còn mỗi dòng một box.
-  const wholeImageLine = ocrResult ? buildWholeImageOverlay(ocrResult) : null;
+  // Mỗi đoạn văn một khung: giữ nguyên câu dịch của cả đoạn, không cắt theo dòng.
+  const overlays = ocrResult ? buildParagraphOverlays(ocrResult) : [];
 
   // ── Xin quyền khi mount (chỉ tự động hỏi 1 lần) ──
   const didAutoRequestRef = useRef(false);
@@ -387,9 +387,9 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                   resizeMode={camState === 'detected' ? 'contain' : 'cover'}
                 />
                 {camState === 'detected' && ocrResult !== null ? (
-                  showTranslations && wholeImageLine ? (
+                  showTranslations && overlays.length > 0 ? (
                     <TranslatedTextOverlay
-                      lines={[wholeImageLine]}
+                      lines={overlays}
                       imageWidth={ocrResult.imageWidth}
                       imageHeight={ocrResult.imageHeight}
                       containerWidth={imageArea.width}
@@ -398,7 +398,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
                     />
                   ) : (
                     <TextRegionOverlay
-                      boxes={wholeImageLine ? [wholeImageLine] : []}
+                      boxes={overlays}
                       imageWidth={ocrResult.imageWidth}
                       imageHeight={ocrResult.imageHeight}
                       containerWidth={imageArea.width}
