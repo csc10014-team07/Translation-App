@@ -109,7 +109,6 @@ def test_ocr_route_reads_image_with_vision(monkeypatch):
     assert body["detected_language"] == "ja"
     assert body["target_language"] == "vi"
     assert body["translated_text"] == "Xin chào thế giới"
-    assert body["boxes"] == []
     assert translation.seen_images[0][1] == "ja"
     assert translation.translate_calls == ["こんにちは世界"]
     assert "gemma_vision" in recorded
@@ -236,7 +235,6 @@ def test_ocr_route_returns_empty_text_for_blank_image():
     body = response.json()
     assert body["extracted_text"] == ""
     assert body["translated_text"] == ""
-    assert body["boxes"] == []
 
 
 class _FakeLlama:

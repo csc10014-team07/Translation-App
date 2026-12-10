@@ -228,7 +228,6 @@ async def ocr_image(
 
     detected_lang = _language_hint(source_hint)
     extracted_text = ""
-    boxes: list = []
 
     try:
         translation = await manager.get_translation()
@@ -320,7 +319,6 @@ async def ocr_image(
         detected_language=detected_lang,
         target_language=resolved_target,
         translated_text=translated_text,
-        boxes=boxes,
         elapsed_ms=round(elapsed_ms, 2),
         vietnamese_text=vietnamese_text,
     )

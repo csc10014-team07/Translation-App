@@ -126,7 +126,8 @@ vì `LANGUAGE_NAMES` map cả hai dạng (xem mục 2).
   Ảnh không có chữ → **200** với `extracted_text=""`.
 - `detected_language` là mã chuẩn hoá từ `source_language`
   (`Japanese` / `ja-JP` → `ja`), không còn đoán bằng dấu.
-- `boxes` luôn là `[]` (vision chỉ trả text, không có toạ độ).
+- Không còn trường `boxes` (tính năng vẽ bản dịch lên ảnh đã bị bỏ; vision chỉ
+  trả text, không có toạ độ).
 - Mặc định **OCR-only**: không dịch trong cùng request. Gửi
   `include_translation=true` mới chạy Stage 2 dịch (`target_language` rỗng →
   `vi→en`, còn lại `→vi`; lỗi dịch → **HTTP 502**; `extracted_text` rỗng → bỏ

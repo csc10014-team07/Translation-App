@@ -78,7 +78,6 @@ def test_ocr_two_stage_vietnamese_menu(override_manager):
     assert body["detected_language"] == "vi"
     assert body["target_language"] == "en"
     assert body["translated_text"] == "Coffee with milk and ice"
-    assert body["boxes"] == []
     assert body["elapsed_ms"] >= 0
     assert body["vietnamese_text"] == body["extracted_text"]
 
@@ -128,7 +127,6 @@ def test_ocr_blank_image(override_manager):
     body = resp.json()
     assert body["extracted_text"] == ""
     assert body["translated_text"] == ""
-    assert body["boxes"] == []
 
 
 def test_ocr_requires_source_language(override_manager):

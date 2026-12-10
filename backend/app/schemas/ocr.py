@@ -1,8 +1,6 @@
 """OCR Schemas for request and response data models."""
 from __future__ import annotations
 
-from typing import Any
-
 from pydantic import BaseModel, Field
 
 
@@ -29,13 +27,6 @@ class OCRResponse(BaseModel):
         description=(
             "Context-aware translated text produced by TranslateGemma. Empty "
             "unless the request set include_translation=true."
-        ),
-    )
-    boxes: list[Any] = Field(
-        default_factory=list,
-        description=(
-            "Deprecated: always empty. The vision encoder returns text only, "
-            "so no bounding boxes are produced."
         ),
     )
     elapsed_ms: float = Field(

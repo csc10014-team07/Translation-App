@@ -39,7 +39,6 @@ export interface OCRResponse {
   detected_language?: string;
   target_language?: string;
   translated_text?: string;
-  boxes?: unknown[];
   elapsed_ms?: number;
 }
 
