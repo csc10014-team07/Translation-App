@@ -77,6 +77,12 @@ class Settings(BaseSettings):
     # ── Online fallback ────────────────────────────────────────────────────
     ALLOW_ONLINE_FALLBACK: bool = False
 
+    # ── OCR options ────────────────────────────────────────────────────────
+    # rapidocr (default) or paddleocr. paddleocr requires paddlepaddle+paddleocr.
+    OCR_ENGINE: str = "rapidocr"
+    OCR_PADDLE_LANG: str = "en"
+    OCR_PADDLE_ENABLE_MKLDNN: bool = False
+
     # ── TTS options ────────────────────────────────────────────────────────
     EDGE_TTS_ENABLED: bool = True
 

@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import io
 import logging
+import os
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -14,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 _MAX_OCR_DIM = 2200
 _MIN_OCR_DIM_FOR_UPSCALE = 1000
+_DEFAULT_OCR_ENGINE = "rapidocr"
+_SUPPORTED_OCR_ENGINES = {"rapidocr", "paddleocr"}
 
 
 
@@ -65,6 +69,39 @@ def _is_same_text_for_dedupe(a: str, b: str) -> bool:
     from difflib import SequenceMatcher
 
     return SequenceMatcher(None, ka, kb).ratio() >= 0.92
+
+
+def _restore_ascii_spacing(text: str) -> str:
+    """Conservative spacing fix for OCR outputs that lose spaces (Latin/digits only).
+
+    Only applies when the text looks like ASCII-heavy content with missing spaces
+    around digit/letter boundaries. This avoids touching Vietnamese/other scripts.
+    """
+    s = str(text).strip()
+    if not s or any(ch.isspace() for ch in s):
+        return s
+    # Only handle ASCII-heavy strings (menus/prices/codes). Skip accented/non-latin text.
+    if any(ord(ch) > 127 for ch in s):
+        return s
+    if not re.search(r"[A-Za-z]", s) or not re.search(r"\d", s):
+        return s
+
+    # Insert spaces at letter<->digit boundaries: "da35000VND" -> "da 35000 VND"
+    s2 = re.sub(r"(?<=[A-Za-z])(?=\d)", " ", s)
+    s2 = re.sub(r"(?<=\d)(?=[A-Za-z])", " ", s2)
+    # Separate common currency/unit tokens glued to numbers/words.
+    s2 = re.sub(r"(?<=\d)(?=(VND|USD|EUR|K|KG|G|ML|L)\b)", " ", s2, flags=re.IGNORECASE)
+    # Collapse accidental duplicate spaces (should be none, but safe).
+    s2 = " ".join(s2.split())
+    return s2
+
+
+def _postprocess_item_text(text: str) -> str:
+    s = str(text).strip()
+    if not s:
+        return s
+    s = _restore_ascii_spacing(s)
+    return s
 
 
 def _prepare_ocr_images(image_bytes: bytes) -> list[tuple[str, bytes, float, float]]:
@@ -252,26 +289,169 @@ def detect_language(text: str) -> str:
 
 
 class OCRAdapter:
-    """Two-Stage OCR adapter using RapidOCR on CPU."""
+    """Two-Stage OCR adapter using RapidOCR (default) or PaddleOCR on CPU."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        engine: str = _DEFAULT_OCR_ENGINE,
+        paddle_lang: str = "en",
+        paddle_enable_mkldnn: bool = False,
+    ) -> None:
+        self.engine = (engine or _DEFAULT_OCR_ENGINE).strip().lower()
+        if self.engine not in _SUPPORTED_OCR_ENGINES:
+            logger.warning("Unsupported OCR_ENGINE=%r, falling back to %s", engine, _DEFAULT_OCR_ENGINE)
+            self.engine = _DEFAULT_OCR_ENGINE
+        self.paddle_lang = paddle_lang or "en"
+        self.paddle_enable_mkldnn = bool(paddle_enable_mkldnn)
         self._engine = None
         self._lock = threading.Lock()
 
     def load(self) -> None:
-        """Load RapidOCR engine."""
-        if self._engine is None:
+        """Load configured OCR engine."""
+        if self._engine is not None:
+            return
+
+        if self.engine == "paddleocr":
             try:
-                from rapidocr_onnxruntime import RapidOCR
-                logger.info("Loading RapidOCR on CPU (ONNX Runtime, 0MB VRAM)...")
-                self._engine = RapidOCR()
-                logger.info("RapidOCR ready.")
-            except ImportError:
-                logger.error("rapidocr-onnxruntime is not installed.")
+                # PaddleOCR 3.x may try oneDNN/MKLDNN paths that fail on some Windows CPUs.
+                # Default is disabled; can be re-enabled via config.
+                os.environ.setdefault("FLAGS_use_mkldnn", "1" if self.paddle_enable_mkldnn else "0")
+                from paddleocr import PaddleOCR
+
+                logger.info(
+                    "Loading PaddleOCR on CPU (lang=%s, mkldnn=%s)...",
+                    self.paddle_lang,
+                    self.paddle_enable_mkldnn,
+                )
+                # device='cpu' is explicit for PaddleOCR 3.x; unsupported kwargs are ignored by try/fallback.
+                try:
+                    self._engine = PaddleOCR(
+                        lang=self.paddle_lang,
+                        device="cpu",
+                        enable_mkldnn=self.paddle_enable_mkldnn,
+                    )
+                except TypeError:
+                    # Compatibility with older/newer PaddleOCR signatures.
+                    self._engine = PaddleOCR(lang=self.paddle_lang)
+                logger.info("PaddleOCR ready.")
+                return
+            except Exception as exc:
+                logger.error("Failed to load PaddleOCR engine: %s", exc)
                 self._engine = None
+                return
+
+        try:
+            from rapidocr_onnxruntime import RapidOCR
+            logger.info("Loading RapidOCR on CPU (ONNX Runtime, 0MB VRAM)...")
+            self._engine = RapidOCR()
+            logger.info("RapidOCR ready.")
+        except ImportError:
+            logger.error("rapidocr-onnxruntime is not installed.")
+            self._engine = None
+
+    def _parse_rapidocr_result(self, raw: Any) -> list[dict[str, Any]]:
+        result = raw
+        if isinstance(raw, tuple) and len(raw) >= 1:
+            result = raw[0]
+        if not result:
+            return []
+
+        items: list[dict[str, Any]] = []
+        for row in result:
+            try:
+                if isinstance(row, dict):
+                    box = row.get("box") or row.get("boxes") or row.get("points") or []
+                    text = str(row.get("text") or row.get("txt") or "").strip()
+                    score = float(row.get("score") or row.get("confidence") or 0.0)
+                else:
+                    # Expected: [box_points, text, score]
+                    box = row[0] if len(row) > 0 else []
+                    text = str(row[1]).strip() if len(row) > 1 else ""
+                    score = float(row[2]) if len(row) > 2 else 0.0
+            except Exception:
+                continue
+            if not text:
+                continue
+            items.append({"box": box, "text": text, "score": score})
+        return items
+
+    def _parse_paddle_result(self, raw: Any) -> list[dict[str, Any]]:
+        """Parse PaddleOCR 3.x predict() output into normalized items."""
+        items: list[dict[str, Any]] = []
+        if raw is None:
+            return items
+
+        # PaddleOCR 3.x typically returns a list of Result objects (dict-like via .res)
+        records = raw if isinstance(raw, list) else [raw]
+        for rec in records:
+            data: Any = rec
+            if hasattr(rec, "res"):
+                data = rec.res
+            elif not isinstance(rec, dict):
+                data = getattr(rec, "__dict__", {})
+
+            texts = scores = polys = None
+            if isinstance(data, dict):
+                texts = data.get("rec_texts") or data.get("rec_text") or data.get("text")
+                scores = data.get("rec_scores") or data.get("rec_score") or data.get("score")
+                polys = data.get("dt_polys") or data.get("rec_polys") or data.get("boxes") or data.get("box")
+
+            # Some variants may expose top-level lists directly
+            if texts is None and isinstance(rec, dict):
+                texts = rec.get("rec_texts")
+                scores = rec.get("rec_scores")
+                polys = rec.get("dt_polys")
+
+            if texts is None:
+                # Try to parse legacy OCRResult-like structures
+                if isinstance(data, list):
+                    for row in data:
+                        if isinstance(row, (list, tuple)) and len(row) >= 2:
+                            box = row[0]
+                            txt = str(row[1]).strip()
+                            sc = float(row[2]) if len(row) > 2 and row[2] is not None else 0.0
+                            if txt:
+                                items.append({"box": box, "text": txt, "score": sc})
+                continue
+
+            # Normalize single-string outputs
+            if isinstance(texts, str):
+                texts = [texts]
+            if not isinstance(texts, (list, tuple)):
+                continue
+
+            # Normalize polys/scores to per-text lists
+            if polys is None:
+                polys = [[] for _ in texts]
+            if scores is None:
+                scores = [0.0 for _ in texts]
+            if isinstance(scores, (int, float)):
+                scores = [scores for _ in texts]
+
+            for i, txt_raw in enumerate(texts):
+                txt = str(txt_raw or "").strip()
+                if not txt:
+                    continue
+                box = []
+                if i < len(polys):
+                    box = polys[i]
+                # Convert numpy arrays to plain lists for JSON/overlay
+                if hasattr(box, "tolist"):
+                    try:
+                        box = box.tolist()
+                    except Exception:
+                        pass
+                sc = 0.0
+                if i < len(scores):
+                    try:
+                        sc = float(scores[i])
+                    except Exception:
+                        sc = 0.0
+                items.append({"box": box, "text": txt, "score": sc})
+        return items
 
     def _run_engine(self, image_bytes: bytes) -> list[dict[str, Any]]:
-        """Run RapidOCR on image bytes and return normalized item dicts."""
+        """Run configured OCR engine on image bytes and return normalized item dicts."""
         temp_path: str | None = None
         try:
             with tempfile.NamedTemporaryFile(suffix=".png", delete=False, mode="wb") as tmp:
@@ -279,32 +459,14 @@ class OCRAdapter:
                 temp_path = tmp.name
 
             with self._lock:
-                raw = self._engine(temp_path)
+                if self.engine == "paddleocr":
+                    raw = self._engine.predict(temp_path)
+                else:
+                    raw = self._engine(temp_path)
 
-            result = raw
-            if isinstance(raw, tuple) and len(raw) >= 1:
-                result = raw[0]
-            if not result:
-                return []
-
-            items: list[dict[str, Any]] = []
-            for row in result:
-                try:
-                    if isinstance(row, dict):
-                        box = row.get("box") or row.get("boxes") or row.get("points") or []
-                        text = str(row.get("text") or row.get("txt") or "").strip()
-                        score = float(row.get("score") or row.get("confidence") or 0.0)
-                    else:
-                        # Expected: [box_points, text, score]
-                        box = row[0] if len(row) > 0 else []
-                        text = str(row[1]).strip() if len(row) > 1 else ""
-                        score = float(row[2]) if len(row) > 2 else 0.0
-                except Exception:
-                    continue
-                if not text:
-                    continue
-                items.append({"box": box, "text": text, "score": score})
-            return items
+            if self.engine == "paddleocr":
+                return self._parse_paddle_result(raw)
+            return self._parse_rapidocr_result(raw)
         finally:
             if temp_path:
                 Path(temp_path).unlink(missing_ok=True)
@@ -322,6 +484,10 @@ class OCRAdapter:
         """
         self.load()
         if self._engine is None:
+            if self.engine == "paddleocr":
+                raise RuntimeError(
+                    "PaddleOCR engine is not available. Please verify paddlepaddle/paddleocr are installed."
+                )
             raise RuntimeError(
                 "RapidOCR engine is not available. Please verify rapidocr-onnxruntime is installed."
             )
@@ -363,9 +529,13 @@ class OCRAdapter:
         if not merged:
             return "", "en", [], []
 
+        # Post-process text conservatively (fix missing ASCII spaces in menu/price lines).
+        for it in merged:
+            it["text"] = _postprocess_item_text(str(it.get("text", "")))
+
         boxes = [it["box"] for it in merged]
         # Join with newlines to preserve structure (menus, signs, multi-line).
-        full_text = "\n".join(it["text"] for it in merged).strip()
+        full_text = "\n".join(str(it.get("text", "")).strip() for it in merged if str(it.get("text", "")).strip()).strip()
         lang = detect_language(full_text)
         return full_text, lang, boxes, merged
 
@@ -376,5 +546,17 @@ _ocr_singleton: OCRAdapter | None = None
 def get_ocr_adapter() -> OCRAdapter:
     global _ocr_singleton
     if _ocr_singleton is None:
-        _ocr_singleton = OCRAdapter()
+        engine = os.getenv("OCR_ENGINE", _DEFAULT_OCR_ENGINE)
+        paddle_lang = os.getenv("OCR_PADDLE_LANG", "en")
+        paddle_enable_mkldnn = os.getenv("OCR_PADDLE_ENABLE_MKLDNN", "false").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        _ocr_singleton = OCRAdapter(
+            engine=engine,
+            paddle_lang=paddle_lang,
+            paddle_enable_mkldnn=paddle_enable_mkldnn,
+        )
     return _ocr_singleton

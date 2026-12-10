@@ -6,7 +6,7 @@ import logging
 
 from app.core.config import settings
 from app.models.asr_adapter import ASRAdapter
-from app.models.ocr_adapter import OCRAdapter, get_ocr_adapter
+from app.models.ocr_adapter import OCRAdapter
 from app.models.translation_adapter import TranslationAdapter
 from app.models.tts_adapter import TTSAdapter
 from app.models.vad_adapter import VADAdapter, get_vad_adapter
@@ -70,12 +70,16 @@ class ModelManager:
             
             # Initialize OCR adapter (CPU, no heavy loading)
             try:
-                self._ocr = get_ocr_adapter()
+                self._ocr = OCRAdapter(
+                    engine=getattr(settings, "OCR_ENGINE", "rapidocr"),
+                    paddle_lang=getattr(settings, "OCR_PADDLE_LANG", "en"),
+                    paddle_enable_mkldnn=getattr(settings, "OCR_PADDLE_ENABLE_MKLDNN", False),
+                )
                 loop = asyncio.get_event_loop()
                 await loop.run_in_executor(None, self._ocr.load)
-                logger.info("RapidOCR engine initialized.")
+                logger.info("OCR engine initialized (engine=%s).", self._ocr.engine)
             except Exception as e:
-                logger.error("Failed to initialize RapidOCR: %s", e)
+                logger.error("Failed to initialize OCR engine: %s", e)
                 self._startup_errors["ocr"] = str(e)
                 self._ocr = None
             
@@ -133,7 +137,11 @@ class ModelManager:
                     f"Error: {self._startup_errors.get('ocr', 'unknown error')}"
                 )
             # Pre-startup: create instance (should not happen in normal flow)
-            self._ocr = get_ocr_adapter()
+            self._ocr = OCRAdapter(
+                engine=getattr(settings, "OCR_ENGINE", "rapidocr"),
+                paddle_lang=getattr(settings, "OCR_PADDLE_LANG", "en"),
+                paddle_enable_mkldnn=getattr(settings, "OCR_PADDLE_ENABLE_MKLDNN", False),
+            )
         return self._ocr
 
     async def get_tts(self) -> TTSAdapter:
