@@ -208,7 +208,7 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 | Feature | How It Works | Backend Seam |
 | :--- | :--- | :--- |
 | **Speech Translation (ASR)** | Hold the microphone button to record Vietnamese speech; PhoASR converts speech into Vietnamese text. | `POST /api/asr` |
-| **Camera / Photo Translation** | Take a photo of signs, menus, or documents; PP-OCRv6 detects the lines, VietOCR reads Vietnamese text, and TranslateGemma translates it. | `POST /api/ocr` |
+| **Camera / Photo Translation** | Take a photo of signs, menus, or documents; PP-OCRv6 detects the lines, VietOCR reads Vietnamese text, TranslateGemma translates each paragraph as one unit, and the backend renders the translation back into one box per paragraph. | `POST /api/ocr` |
 | **Context Steered Translation** | Choose context presets (Medical, Daily, Tech) or type custom context to steer translations. | `POST /api/translate` |
 | **Voice Cloning & TTS** | Record a 5-second reference sample to clone your voice for translated audio playback via Pocket TTS. | `POST /api/tts` |
 | **Real-Time Streaming** | Live microphone streaming with speech pause detection and progressive token generation. | `WebSocket /ws/stream` |
@@ -221,8 +221,9 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 - `POST /api/translate`: Context-aware text translation with multi-tier fallback.
 - `POST /api/asr`: Vietnamese speech-to-text multipart audio endpoint.
 - `POST /api/ocr`: PP-OCRv6 (medium) detection with language-routed recognition
-  (VietOCR for Vietnamese, PP-OCRv6 otherwise), contextual translation, and a
-  translated image (source text inpainted out, translation rendered in place).
+  (VietOCR for Vietnamese, PP-OCRv6 otherwise), paragraph-level contextual
+  translation, and a translated image (the source lines inpainted out, each
+  paragraph's translation rendered in one block box).
 - `POST /api/tts`: Hybrid speech synthesis and CPU voice cloning.
 - `WebSocket /ws/stream`: Bi-directional real-time speech and token streaming.
 

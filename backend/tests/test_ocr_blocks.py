@@ -31,7 +31,8 @@ def test_wrapped_sentence_becomes_one_block():
     assert (blocks[0]["right"], blocks[0]["bottom"]) == (580, 75)
 
 
-def test_sentence_ending_punctuation_keeps_blocks_separate():
+def test_sentence_boundary_inside_a_paragraph_stays_one_block():
+    """A paragraph that runs past a full stop is still one paragraph."""
     regions = [
         _region("Câu thứ nhất đã xong.", 20, 10, 400, 40),
         _region("Câu thứ hai bắt đầu ở đây.", 20, 45, 400, 75),
@@ -39,7 +40,19 @@ def test_sentence_ending_punctuation_keeps_blocks_separate():
 
     blocks = group_regions_into_blocks(regions)
 
-    assert len(blocks) == 2
+    assert len(blocks) == 1
+    assert blocks[0]["line_indices"] == [0, 1]
+    assert blocks[0]["text"] == "Câu thứ nhất đã xong. Câu thứ hai bắt đầu ở đây."
+
+
+def test_larger_heading_is_not_glued_to_the_paragraph():
+    regions = [
+        _region("Heading 1", 20, 10, 260, 55),
+        _region("Lorem ipsum dolor sit amet", 20, 60, 380, 90),
+    ]
+
+    blocks = group_regions_into_blocks(regions)
+
     assert [block["line_indices"] for block in blocks] == [[0], [1]]
 
 

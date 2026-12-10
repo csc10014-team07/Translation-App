@@ -112,7 +112,7 @@ def test_wrapped_lines_become_one_block_with_one_translation():
     )
 
 
-def test_separate_sentences_keep_their_own_block():
+def test_sentences_in_one_paragraph_share_a_block():
     ocr = _FakeOcr(
         [
             _region("Câu thứ nhất đã xong.", 20, 10, 400, 40),
@@ -122,11 +122,27 @@ def test_separate_sentences_keep_their_own_block():
 
     body = _post(_FakeManager(ocr)).json()
 
+    assert [block["line_indices"] for block in body["blocks"]] == [[0, 1]]
+    block = body["blocks"][0]
+    assert block["text"] == "Câu thứ nhất đã xong. Câu thứ hai bắt đầu ở đây."
+    assert block["translated_text"] == f"[{block['text']}]"
+    # Older clients that only read ``lines`` still get every word.
+    assert " ".join(line["translated_text"] for line in body["lines"]) == (
+        block["translated_text"]
+    )
+
+
+def test_paragraph_break_keeps_blocks_apart():
+    ocr = _FakeOcr(
+        [
+            _region("Đoạn thứ nhất.", 20, 10, 380, 35),
+            _region("Đoạn thứ hai.", 20, 80, 380, 105),
+        ]
+    )
+
+    body = _post(_FakeManager(ocr)).json()
+
     assert [block["line_indices"] for block in body["blocks"]] == [[0], [1]]
-    assert [line["translated_text"] for line in body["lines"]] == [
-        "[Câu thứ nhất đã xong.]",
-        "[Câu thứ hai bắt đầu ở đây.]",
-    ]
 
 
 def test_source_language_is_forwarded_to_the_recognizer():

@@ -2,8 +2,12 @@
 
 This is the last stage of the image pipeline. The boxes produced by the OCR
 adapter mark every text line; the renderer fills those regions with the
-surrounding background (OpenCV inpainting) and draws the translated line back
-inside the same box with a colour and size that fit the original layout.
+surrounding background (OpenCV inpainting) and draws the translated text back
+inside the same area with a colour and size that fit the original layout.
+
+Paragraph blocks are rendered as one box: every line of the block is inpainted,
+then the whole translated paragraph is drawn inside the block's union box. That
+keeps a wrapped sentence together instead of cutting it into per-line fragments.
 
 All heavy imports (numpy, Pillow, OpenCV) happen inside the function so the
 API module can be imported on machines without the OCR stack installed. A
@@ -193,10 +197,15 @@ def _wrap_text(draw, text: str, font, max_width: int) -> list[str]:
 
 
 def _fit_text(
-    draw, text: str, box_width: int, box_height: int, font_path: str | None
+    draw,
+    text: str,
+    box_width: int,
+    box_height: int,
+    font_path: str | None,
+    max_size: int = _MAX_FONT_SIZE,
 ) -> tuple[Any, list[str], int, int]:
     """Shrink the font until the wrapped translation fits inside the box."""
-    size = max(_MIN_FONT_SIZE, min(_MAX_FONT_SIZE, int(box_height * 0.9)))
+    size = max(_MIN_FONT_SIZE, min(max_size, int(box_height * 0.9)))
     font = _load_font(font_path, size)
     lines = _wrap_text(draw, text, font, box_width)
     line_height = max(1, int(size * 1.2))
@@ -216,6 +225,7 @@ def _draw_region(
     quad: list[list[int]],
     font_path: str | None,
     colour: tuple[int, int, int],
+    max_size: int = _MAX_FONT_SIZE,
 ) -> None:
     xs = [point[0] for point in quad]
     ys = [point[1] for point in quad]
@@ -225,7 +235,7 @@ def _draw_region(
     if box_width < _MIN_BOX_SIDE or box_height < _MIN_BOX_SIDE:
         return
     font, lines, line_height, text_height = _fit_text(
-        draw, text, box_width, box_height, font_path
+        draw, text, box_width, box_height, font_path, max_size
     )
     if not lines:
         return
@@ -306,4 +316,90 @@ def render_translated_image(
         return output.getvalue()
     except Exception as exc:  # noqa: BLE001 - never fail the request for a render
         logger.warning("Translated image rendering failed: %s", exc)
+        return None
+
+
+def render_translated_blocks(
+    image_bytes: bytes,
+    regions: Sequence[Mapping[str, Any]],
+    blocks: Sequence[Mapping[str, Any]],
+    target_language: str = "en",
+    *,
+    font_path: str | None = None,
+) -> bytes | None:
+    """Erase each paragraph and draw its translation inside one block box.
+
+    Args:
+        image_bytes: Source image bytes (already EXIF-corrected by the route).
+        regions: The detected line regions, in the same order the blocks index.
+        blocks: Paragraph blocks with ``translated_text``, union bounds and
+            ``line_indices`` pointing at ``regions``. A block with an empty
+            translation keeps its source text.
+        target_language: Target language code, used to pick a suitable font.
+        font_path: Optional explicit TrueType/OpenType font path.
+
+    Returns:
+        PNG bytes, or ``None`` when the image cannot be rendered.
+    """
+    try:
+        import cv2
+        import numpy as np
+        from PIL import Image, ImageDraw
+    except Exception as exc:  # noqa: BLE001 - renderer is a best-effort stage
+        logger.warning("Image renderer dependencies unavailable: %s", exc)
+        return None
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as source:
+            rgb = np.asarray(source.convert("RGB"))
+        height, width = rgb.shape[:2]
+        if width < _MIN_BOX_SIDE or height < _MIN_BOX_SIDE:
+            return None
+
+        mask = np.zeros((height, width), dtype=np.uint8)
+        prepared: list[tuple[list[list[int]], str, int]] = []
+        for block in blocks:
+            text = " ".join(str(block.get("translated_text", "")).split())
+            quad = _region_quad(block, width, height)
+            if quad is None or not text:
+                continue
+            # Inpaint only the pixels that held source glyphs: the blank space
+            # between the lines belongs to the background.
+            members = []
+            for index in block.get("line_indices") or []:
+                if not isinstance(index, int) or not 0 <= index < len(regions):
+                    continue
+                member = _region_quad(regions[index], width, height)
+                if member is not None:
+                    members.append(member)
+            if not members:
+                continue
+            for member in members:
+                cv2.fillPoly(mask, [np.array(member, dtype=np.int32)], 255)
+            prepared.append((quad, text, len(members)))
+
+        canvas = rgb
+        if mask.any():
+            radius = max(2, min(_MAX_INPAINT_RADIUS, int(min(width, height) * _INPAINT_RADIUS_RATIO)))
+            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            inpainted = cv2.inpaint(bgr, mask, radius, cv2.INPAINT_TELEA)
+            canvas = cv2.cvtColor(inpainted, cv2.COLOR_BGR2RGB)
+
+        rendered = Image.fromarray(canvas)
+        draw = ImageDraw.Draw(rendered)
+        for quad, text, member_count in prepared:
+            top = min(point[1] for point in quad)
+            bottom = max(point[1] for point in quad)
+            # Cap the font at the source line height, so a three-line paragraph
+            # does not get text as tall as the whole block.
+            max_size = max(_MIN_FONT_SIZE, (bottom - top) // max(1, member_count))
+            selected_font = font_path or _find_font_path(target_language, text)
+            colour = _text_colour(rgb, quad)
+            _draw_region(draw, text, quad, selected_font, colour, max_size=max_size)
+
+        output = io.BytesIO()
+        rendered.save(output, format="PNG")
+        return output.getvalue()
+    except Exception as exc:  # noqa: BLE001 - never fail the request for a render
+        logger.warning("Translated block rendering failed: %s", exc)
         return None

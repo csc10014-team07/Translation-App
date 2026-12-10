@@ -4,10 +4,12 @@ One sentence often wraps across two or more detected lines. Translating each
 line on its own cuts the sentence in half, so the OCR route first merges lines
 that belong to the same paragraph and translates the merged text as one unit.
 
-The grouping is purely geometric: two lines join when they overlap horizontally
-(the same column) and the vertical gap is small compared with the text height.
-A line that already ends with sentence punctuation closes the block, so two
-separate short paragraphs are not glued together.
+The grouping is geometric: two lines join when they overlap horizontally (the
+same column), the vertical gap is small compared with the text height, and the
+text is the same size. Sentence punctuation does not end a block on its own, so
+a paragraph that runs over a sentence boundary stays one box; only a line that
+looks like a separate list item (starts capitalised after a line with no
+punctuation) is kept apart.
 """
 from __future__ import annotations
 
@@ -16,12 +18,12 @@ from typing import Any
 
 # A wrapped line sits right under the previous one: the gap is a fraction of the
 # text height, not a blank paragraph break.
-MAX_LINE_GAP_RATIO = 0.8
+MAX_LINE_GAP_RATIO = 0.6
 # Lines must share this share of their horizontal extent to belong together.
 MIN_HORIZONTAL_OVERLAP = 0.3
-# Only a line that runs to the right margin of the column was wrapped; a short
-# line is a list item or heading even when the next line sits close below it.
-MARGIN_TOLERANCE_RATIO = 0.1
+# A heading is set in a larger size than the paragraph below it; do not glue the
+# two together even when the gap is small.
+MAX_HEIGHT_RATIO = 1.3
 _SENTENCE_ENDINGS = (".", "!", "?", ":", ";", "。", "！", "？", "：", "…")
 
 
@@ -41,36 +43,30 @@ def _closes_sentence(text: str) -> bool:
     return text.strip().endswith(_SENTENCE_ENDINGS)
 
 
-def _starts_lowercase(text: str) -> bool:
-    """True when the line looks like the continuation of a sentence.
-
-    A wrapped continuation starts mid-sentence, i.e. with a lowercase letter in
-    Vietnamese/English, or with a character that has no case at all (CJK,
-    digits, punctuation). A capitalised line is a new sentence, a heading or a
-    list item.
-    """
+def _starts_uppercase(text: str) -> bool:
     stripped = text.strip()
-    if not stripped:
+    return bool(stripped) and stripped[0].isupper()
+
+
+def _same_text_size(previous: dict[str, Any], region: dict[str, Any]) -> bool:
+    tallest = max(_height(previous), _height(region))
+    shortest = min(_height(previous), _height(region))
+    if shortest <= 0:
         return False
-    return not stripped[0].isupper()
+    return tallest / shortest <= MAX_HEIGHT_RATIO
 
 
-def _reaches_right_margin(previous: dict[str, Any], regions: Sequence[dict[str, Any]]) -> bool:
-    """True when ``previous`` runs (almost) as far right as the widest line.
+def _starts_list_item(previous: dict[str, Any], region: dict[str, Any]) -> bool:
+    """True when the next line looks like a new entry, not wrapped text.
 
-    A paragraph continuation exists only when the line above was full: text
-    wraps because it hit the right margin. A short line followed by another
-    line is a heading or a list item, not a wrapped sentence.
+    Menu rows and list items are short complete entries: the line above does not
+    end with punctuation and the next one starts with a capital letter. A
+    paragraph line that ends with a full stop followed by a capitalised sentence
+    is *not* a list item, which is what keeps a multi-sentence paragraph whole.
     """
-    right_edges = [float(region.get("right", 0.0)) for region in regions]
-    left_edges = [float(region.get("left", 0.0)) for region in regions]
-    column_right = max(right_edges, default=0.0)
-    column_width = column_right - min(left_edges, default=0.0)
-    tolerance = max(
-        column_width * MARGIN_TOLERANCE_RATIO,
-        _height(previous) / 2,
+    return _starts_uppercase(str(region.get("text", ""))) and not _closes_sentence(
+        str(previous.get("text", ""))
     )
-    return float(previous.get("right", 0.0)) >= column_right - tolerance
 
 
 def _block_from(members: Sequence[dict[str, Any]], indices: Sequence[int]) -> dict[str, Any]:
@@ -127,9 +123,8 @@ def group_regions_into_blocks(
         continues = (
             same_column
             and gap <= allowed_gap
-            and not _closes_sentence(str(previous.get("text", "")))
-            and _reaches_right_margin(previous, regions)
-            and _starts_lowercase(str(region.get("text", "")))
+            and _same_text_size(previous, region)
+            and not _starts_list_item(previous, region)
         )
 
         if continues:

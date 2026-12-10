@@ -36,6 +36,74 @@ def _region() -> dict:
     }
 
 
+def _two_line_source() -> bytes:
+    image = Image.new("RGB", (420, 200), color=(255, 255, 255))
+    draw = ImageDraw.Draw(image)
+    try:
+        font = ImageFont.truetype("arial.ttf", 36)
+    except OSError:  # pragma: no cover - headless CI without Arial
+        font = ImageFont.load_default()
+    draw.text((20, 35), "Xin chao ban", fill=(0, 0, 0), font=font)
+    draw.text((20, 105), "Hen gap lai", fill=(0, 0, 0), font=font)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _block(
+    left: int,
+    top: int,
+    right: int,
+    bottom: int,
+    line_indices: list[int],
+    translated_text: str,
+) -> dict:
+    return {
+        "text": "Xin chao ban Hen gap lai",
+        "translated_text": translated_text,
+        "points": [[left, top], [right, top], [right, bottom], [left, bottom]],
+        "left": left,
+        "top": top,
+        "right": right,
+        "bottom": bottom,
+        "line_indices": line_indices,
+    }
+
+
+def test_block_render_erases_only_the_lines_of_that_block():
+    source = _two_line_source()
+    first = _region()
+    second = _region()
+    second["points"] = [[16, 110], [330, 110], [330, 170], [16, 170]]
+    second["left"], second["top"], second["right"], second["bottom"] = 16, 110, 330, 170
+
+    rendered = image_renderer.render_translated_blocks(
+        source, [first, second], [_block(16, 44, 330, 104, [0], "Hello friend")], "en"
+    )
+
+    assert rendered is not None
+    with Image.open(io.BytesIO(source)) as before, Image.open(io.BytesIO(rendered)) as after:
+        assert before.crop((16, 44, 330, 104)).tobytes() != (
+            after.crop((16, 44, 330, 104)).tobytes()
+        )
+        # The second line was not part of the block, so it keeps its pixels.
+        assert before.crop((16, 110, 330, 170)).tobytes() == (
+            after.crop((16, 110, 330, 170)).tobytes()
+        )
+
+
+def test_block_without_translation_keeps_the_source_text():
+    source = _two_line_source()
+
+    rendered = image_renderer.render_translated_blocks(
+        source, [_region()], [_block(16, 44, 330, 104, [0], "")], "en"
+    )
+
+    assert rendered is not None
+    with Image.open(io.BytesIO(source)) as before, Image.open(io.BytesIO(rendered)) as after:
+        assert before.tobytes() == after.tobytes()
+
+
 def test_render_returns_png_with_the_source_size():
     source = _source_image()
 

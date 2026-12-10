@@ -19,7 +19,7 @@ from PIL import Image
 
 from app.api.deps import dep_model_manager
 from app.core.vram_monitor import vram_tracker
-from app.models.image_renderer import render_translated_image
+from app.models.image_renderer import render_translated_blocks
 from app.models.manager import ModelManager
 from app.models.ocr_adapter import build_text_boxes
 from app.models.ocr_blocks import group_regions_into_blocks, split_block_translation
@@ -280,12 +280,14 @@ async def ocr_image(
 
     # ── 7. Stage 3: inpaint the source text and render the translation ─────
     translated_image_base64 = ""
-    if regions and any(translated_lines):
+    if regions and any(block["translated_text"] for block in blocks):
         try:
+            # Render per paragraph, not per line: a block translation is one
+            # sentence and must land in one box.
             rendered = await asyncio.get_event_loop().run_in_executor(
                 None,
-                lambda: render_translated_image(
-                    image_bytes, regions, translated_lines, resolved_target
+                lambda: render_translated_blocks(
+                    image_bytes, regions, blocks, resolved_target
                 ),
             )
             if rendered:
