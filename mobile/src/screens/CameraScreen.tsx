@@ -22,8 +22,10 @@ import IconCircleButton from '../components/IconCircleButton';
 import CornerFrame from '../components/CornerFrame';
 import PrimaryButton from '../components/PrimaryButton';
 import OutlineButton from '../components/OutlineButton';
+import RegionSelectModal from '../components/RegionSelectModal';
 import { strings } from '../constants/strings';
 import { useTranslationStore, isNetworkError } from '../store/translationStore';
+import { Region } from '../utils/regionMath';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
 type CamState = 'ready' | 'processing' | 'error' | 'noPermission';
@@ -55,6 +57,13 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   const [torchOn, setTorchOn] = useState(false);
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>(strings.camera.failHint);
+  // Ảnh vừa chụp/chọn đang chờ người dùng chọn vùng — CHƯA gửi OCR.
+  const [pendingImage, setPendingImage] = useState<{
+    uri: string;
+    width: number;
+    height: number;
+    source: 'camera' | 'library';
+  } | null>(null);
   // Chiều cao thực tế của thanh/panel dưới (đo bằng onLayout) để khung ngắm
   // không chồng lên trên máy thấp hoặc khi chữ hệ thống phóng to.
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
@@ -139,22 +148,36 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     }
   }, [inputLanguage, camState]);
 
-  // ── Nhận ảnh (chụp/thư viện) → chạy OCR ──
+  // ── Nhận ảnh (chụp/thư viện): dừng lại để người dùng chọn vùng trước ──
   const handleImagePicked = useCallback(
-    (uri: string) => {
-      const session = ocrSessionRef.current + 1;
-      ocrSessionRef.current = session;
+    (uri: string, width: number, height: number, source: 'camera' | 'library') => {
+      ocrSessionRef.current += 1; // bỏ phiên OCR cũ (nếu có)
       // Ghi nhớ ngôn ngữ nguồn của phiên này để bỏ kết quả nếu người dùng đổi.
       ocrLanguageRef.current = inputLanguage;
 
       setCapturedUri(uri);
       setErrorMessage(strings.camera.failHint);
-      setCamState('processing');
+      setPendingImage({ uri, width, height, source });
       turnOffTorch();
+    },
+    [inputLanguage, turnOffTorch],
+  );
+
+  // ── Người dùng chốt vùng (null = dịch cả ảnh) → mới gọi OCR ──
+  const handleRegionConfirmed = useCallback(
+    (region: Region | null) => {
+      const image = pendingImage;
+      if (!image) return;
+
+      const session = ocrSessionRef.current + 1;
+      ocrSessionRef.current = session;
+      setPendingImage(null);
+      setErrorMessage(strings.camera.failHint);
+      setCamState('processing');
 
       void (async () => {
         try {
-          const text = await runOcrOnly(uri);
+          const text = await runOcrOnly(image.uri, region);
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
           if (text.length >= 1) {
             requestAutoTranslate(text);
@@ -173,12 +196,13 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         }
       })();
     },
-    [runOcrOnly, requestAutoTranslate, navigation, turnOffTorch, inputLanguage],
+    [pendingImage, runOcrOnly, requestAutoTranslate, navigation],
   );
 
   // ── Nút "Chụp lại": quay lại xem trước ──
   const handleRetake = useCallback(() => {
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
+    setPendingImage(null);
     setCapturedUri(null);
     setErrorMessage(strings.camera.failHint);
     setCamState('ready');
@@ -195,7 +219,7 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         skipProcessing: false,
       });
       if (photo?.uri) {
-        handleImagePicked(photo.uri);
+        handleImagePicked(photo.uri, photo.width, photo.height, 'camera');
       }
     } catch {
       // Bỏ qua lỗi chụp.
@@ -212,8 +236,10 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         quality: 0.8,
       });
       if (result.canceled) return;
-      const uri = result.assets[0]?.uri;
-      if (uri) handleImagePicked(uri);
+      const asset = result.assets[0];
+      if (asset?.uri) {
+        handleImagePicked(asset.uri, asset.width, asset.height, 'library');
+      }
     } catch {
       // Bỏ qua lỗi chọn ảnh.
     }
@@ -475,6 +501,21 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
           </View>
         </View>
       )}
+
+      {/* Lớp phủ chọn vùng — hiện ngay sau khi chụp/chọn ảnh, trước khi OCR */}
+      <RegionSelectModal
+        visible={pendingImage !== null}
+        uri={pendingImage?.uri ?? null}
+        imageWidth={pendingImage?.width}
+        imageHeight={pendingImage?.height}
+        cancelLabel={
+          pendingImage?.source === 'library'
+            ? strings.regionSelect.cancelLibrary
+            : strings.regionSelect.cancelCamera
+        }
+        onCancel={handleRetake}
+        onConfirm={handleRegionConfirmed}
+      />
     </View>
   );
 }
