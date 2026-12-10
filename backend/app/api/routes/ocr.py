@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from PIL import Image, ImageOps
 
 from app.api.deps import dep_model_manager
-from app.core.config import settings
 from app.core.vram_monitor import vram_tracker
 from app.models.manager import ModelManager
 from app.models.translation_adapter import LANGUAGE_CODES
@@ -96,10 +95,11 @@ def _crop_to_region(image_bytes: bytes, box: tuple[float, float, float, float]) 
     summary="Extract and translate text from an image",
     description=(
         "Upload an image file (PNG, JPEG, WebP, BMP, TIFF) to read its text with "
-        "TranslateGemma's vision encoder (falls back to RapidOCR on CPU when the "
-        "source language is missing or vision fails) and produce a context-aware "
-        "translation via TranslateGemma. Send region='x0,y0,x1,y1' (normalized to "
-        "0..1) to translate only the part of the photo the user selected."
+        "TranslateGemma's vision encoder and produce a context-aware translation. "
+        "*source_language* is required because the encoder cannot infer it. "
+        "Send region='x0,y0,x1,y1' (normalized to 0..1) to translate only the "
+        "part of the photo the user selected. Returns 503 when the vision "
+        "encoder (mmproj) is not loaded."
     ),
 )
 async def ocr_image(
@@ -111,7 +111,7 @@ async def ocr_image(
     region: str | None = Form(None),
     manager: ModelManager = Depends(dep_model_manager),  # noqa: B008
 ) -> OCRResponse:
-    """Run two-stage image translation: text extraction (vision or RapidOCR) + TranslateGemma translation."""
+    """Run two-stage image translation: TranslateGemma vision + context-aware translation."""
     t0 = time.monotonic()
 
     # ── 1. Validate file extension ─────────────────────────────────────────
@@ -167,53 +167,58 @@ async def ocr_image(
                 detail=f"Could not crop the image to the selected region: {exc}",
             ) from exc
 
-    # ── 4. Stage 1: Read the text in the image ─────────────────────────────
-    # TranslateGemma's vision encoder covers its 55 languages but needs to know
-    # the source language, so the client must send one. RapidOCR (CPU, vi/en/ja/zh)
-    # stays as the fallback for clients that do not send it or when vision fails.
+    # ── 4. Stage 1: Read the text with TranslateGemma's vision encoder ─────
+    # The encoder cannot infer the language by itself, so the client must send
+    # one. There is no OCR fallback: a missing hint is a client error and a
+    # missing/broken vision encoder is a clear server error.
     ocr_started = time.monotonic()
     loop = asyncio.get_event_loop()
     source_hint = (source_language or "").strip()
+    if not source_hint:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                "source_language is required: image OCR uses the TranslateGemma "
+                "vision encoder, which cannot infer the language from the photo."
+            ),
+        )
+
+    detected_lang = _language_hint(source_hint)
     extracted_text = ""
-    detected_lang = ""
     boxes: list = []
-    engine = "rapidocr"
 
-    if source_hint and settings.VISION_OCR_ENABLED:
-        try:
-            translation = await manager.get_translation()
-            if getattr(translation, "vision_available", False):
-                extracted_text = await loop.run_in_executor(
-                    None, translation.extract_text_from_image, image_bytes, source_hint
-                )
-                detected_lang = _language_hint(source_hint)
-                engine = "gemma_vision"
-        except RuntimeError as exc:
-            logger.info("TranslateGemma vision OCR unavailable: %s", exc)
-        except Exception:  # noqa: BLE001 - any vision failure falls back to RapidOCR
-            logger.exception("TranslateGemma vision OCR failed; falling back to RapidOCR")
+    try:
+        translation = await manager.get_translation()
+    except RuntimeError as exc:
+        logger.warning("TranslateGemma unavailable for vision OCR: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Image translation is unavailable: the TranslateGemma model failed "
+                "to load. Check the server logs."
+            ),
+        ) from exc
 
-    if engine == "gemma_vision":
-        # Vision returns text only, so there are no OCR boxes to report.
-        boxes = []
-    else:
-        try:
-            ocr = await manager.get_ocr()
-            extracted_text, detected_lang, boxes = await loop.run_in_executor(
-                None, ocr.extract_text, image_bytes
-            )
-        except RuntimeError as exc:
-            logger.warning("OCR engine unavailable: %s", exc)
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="OCR service unavailable.",
-            ) from exc
-        except Exception as exc:
-            logger.exception("RapidOCR extraction failed")
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"OCR extraction failed: {exc}",
-            ) from exc
+    if not getattr(translation, "vision_available", False):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Image translation is unavailable: the TranslateGemma vision "
+                "encoder (mmproj) is not loaded. Set GEMMA_MMPROJ_PATH to a valid "
+                "mmproj file and restart the server."
+            ),
+        )
+
+    try:
+        extracted_text = await loop.run_in_executor(
+            None, translation.extract_text_from_image, image_bytes, source_hint
+        )
+    except Exception as exc:  # noqa: BLE001 - any vision failure is reported as 503
+        logger.exception("TranslateGemma vision OCR failed")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Image text extraction failed (TranslateGemma vision): {exc}",
+        ) from exc
 
     ocr_ms = (time.monotonic() - ocr_started) * 1000
 
@@ -223,13 +228,13 @@ async def ocr_image(
         # Auto-resolve target language based on detected source language
         resolved_target = "en" if detected_lang.lower() == "vi" else "vi"
     
-    # Use explicit source_language if provided, otherwise use detected language
-    resolved_source = (source_language or "").strip() or detected_lang
+    # The source hint was required above; use its normalized ISO code so the
+    # translation prompt always receives a code the adapter understands.
+    resolved_source = detected_lang
 
     translated_text = ""
     if extracted_text.strip():
         try:
-            translation = await manager.get_translation()
             raw_res = await asyncio.get_event_loop().run_in_executor(
                 None,
                 lambda: translation.translate(
@@ -257,11 +262,11 @@ async def ocr_image(
         vietnamese_text = extracted_text or translated_text
 
     elapsed_ms = (time.monotonic() - t0) * 1000
-    vram_tracker.record_warm_inference(engine, ocr_ms)
+    vram_tracker.record_warm_inference("gemma_vision", ocr_ms)
 
     return OCRResponse(
         extracted_text=extracted_text,
-        detected_language=detected_lang or "en",
+        detected_language=detected_lang,
         target_language=resolved_target,
         translated_text=translated_text,
         boxes=boxes,

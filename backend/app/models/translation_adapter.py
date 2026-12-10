@@ -180,7 +180,6 @@ class TranslationAdapter:
         self._llm = None
         self._chat_handler = None
         self._mmproj_path: Path | None = None
-        self._ocr = None
         self._lock = threading.Lock()
         self._load_lock = threading.Lock()
         self._actual_device = "unloaded"
@@ -257,15 +256,11 @@ class TranslationAdapter:
 
     def _build_vision_handler(self, *, use_gpu: bool):
         """Create the multimodal chat handler, or return None when unavailable."""
-        if not settings.VISION_OCR_ENABLED:
-            logger.info("VISION_OCR_ENABLED=false; photo OCR stays on RapidOCR.")
-            return None
-
         mmproj_path = self._resolve_mmproj_path()
         if mmproj_path is None:
-            logger.warning(
+            logger.error(
                 "TranslateGemma vision encoder (mmproj) not found (%s); "
-                "photo OCR stays on RapidOCR.",
+                "POST /api/ocr will return 503 until it is installed.",
                 settings.GEMMA_MMPROJ_PATH,
             )
             return None
@@ -273,7 +268,11 @@ class TranslationAdapter:
         try:
             from llama_cpp.llama_chat_format import MTMDChatHandler
         except Exception as exc:  # noqa: BLE001 - any import failure means no vision
-            logger.warning("llama-cpp-python has no multimodal support: %s", exc)
+            logger.error(
+                "llama-cpp-python has no multimodal support (%s); POST /api/ocr "
+                "will return 503.",
+                exc,
+            )
             return None
 
         class TranslateGemmaChatHandler(MTMDChatHandler):
@@ -627,6 +626,7 @@ class TranslationAdapter:
     def extract_text_from_image(self, image_bytes: bytes, source_language: str) -> str:
         """Read the text inside a photo with the model's vision encoder.
 
+        Returns an empty string when the image contains no readable text.
         TranslateGemma only renders two kinds of user turns: text translation and
         image-plus-translation. The image turn is therefore sent with the same
         source and target language; translating a language into itself makes the
@@ -668,8 +668,8 @@ class TranslationAdapter:
             )
 
         text = (output["choices"][0]["message"]["content"] or "").strip()
-        if not text:
-            raise RuntimeError("TranslateGemma returned no text for this image")
+        # A blank photo is a successful read with nothing in it, not a failure:
+        # the route returns 200 with an empty ``extracted_text`` in that case.
         return text
 
     def _retry_after_guard_locked(

@@ -1,4 +1,4 @@
-"""Vision-OCR path: TranslateGemma reads the photo before RapidOCR is consulted."""
+"""Vision-OCR path: TranslateGemma vision is the only OCR engine."""
 from __future__ import annotations
 
 import io
@@ -22,18 +22,18 @@ def _png_bytes() -> bytes:
 class _FakeVisionTranslation:
     """Stands in for TranslationAdapter with a loaded mmproj."""
 
-    vision_available = True
-
     def __init__(
         self,
         *,
         text: str = "こんにちは世界",
         translated: str = "Xin chào thế giới",
         error: Exception | None = None,
+        vision_available: bool = True,
     ) -> None:
         self.text = text
         self.translated = translated
         self.error = error
+        self.vision_available = vision_available
         self.seen_images: list[tuple[bytes, str]] = []
 
     def extract_text_from_image(self, image_bytes: bytes, source_language: str) -> str:
@@ -46,30 +46,24 @@ class _FakeVisionTranslation:
         return self.translated
 
 
-class _FakeOcr:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    def extract_text(self, image_bytes: bytes):
-        self.calls += 1
-        return "Hello", "en", [[[0, 0], [10, 0], [10, 10], [0, 10]]]
-
-
 class _FakeManager:
     _is_started = True
 
-    def __init__(self, translation: _FakeVisionTranslation, ocr: _FakeOcr | None = None) -> None:
+    def __init__(self, translation: _FakeVisionTranslation) -> None:
         self.translation = translation
-        self.ocr = ocr or _FakeOcr()
 
     async def get_translation(self) -> _FakeVisionTranslation:
         return self.translation
 
-    async def get_ocr(self) -> _FakeOcr:
-        return self.ocr
+
+class _UnavailableManager:
+    _is_started = True
+
+    async def get_translation(self):
+        raise RuntimeError("translation adapter not available")
 
 
-def _client(manager: _FakeManager) -> TestClient:
+def _client(manager) -> TestClient:
     app.dependency_overrides[dep_model_manager] = lambda: manager
     return TestClient(app)
 
@@ -82,7 +76,11 @@ def _post_ocr(client: TestClient, data: dict | None = None):
     )
 
 
-def test_ocr_route_reads_image_with_vision_when_source_language_given(monkeypatch):
+def _clear_override() -> None:
+    app.dependency_overrides.pop(dep_model_manager, None)
+
+
+def test_ocr_route_reads_image_with_vision(monkeypatch):
     recorded: dict[str, float] = {}
     monkeypatch.setattr(
         ocr_route.vram_tracker,
@@ -90,14 +88,13 @@ def test_ocr_route_reads_image_with_vision_when_source_language_given(monkeypatc
         lambda name, latency: recorded.__setitem__(name, latency),
     )
     translation = _FakeVisionTranslation()
-    ocr = _FakeOcr()
-    client = _client(_FakeManager(translation, ocr))
+    client = _client(_FakeManager(translation))
     try:
         response = _post_ocr(
             client, {"source_language": "ja", "target_language": "vi"}
         )
     finally:
-        app.dependency_overrides.pop(dep_model_manager, None)
+        _clear_override()
 
     assert response.status_code == 200, response.text
     body = response.json()
@@ -107,47 +104,71 @@ def test_ocr_route_reads_image_with_vision_when_source_language_given(monkeypatc
     assert body["translated_text"] == "Xin chào thế giới"
     assert body["boxes"] == []
     assert translation.seen_images[0][1] == "ja"
-    assert ocr.calls == 0
     assert "gemma_vision" in recorded
 
 
 @pytest.mark.parametrize("error", [RuntimeError("mmproj not loaded"), ValueError("bad bitmap")])
-def test_ocr_route_falls_back_to_rapidocr_when_vision_fails(monkeypatch, error):
-    recorded: dict[str, float] = {}
-    monkeypatch.setattr(
-        ocr_route.vram_tracker,
-        "record_warm_inference",
-        lambda name, latency: recorded.__setitem__(name, latency),
-    )
+def test_ocr_route_returns_503_when_vision_fails(error):
     translation = _FakeVisionTranslation(error=error)
-    ocr = _FakeOcr()
-    client = _client(_FakeManager(translation, ocr))
+    client = _client(_FakeManager(translation))
     try:
         response = _post_ocr(client, {"source_language": "ja", "target_language": "vi"})
     finally:
-        app.dependency_overrides.pop(dep_model_manager, None)
+        _clear_override()
 
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["extracted_text"] == "Hello"
-    assert body["detected_language"] == "en"
-    assert body["boxes"] != []
-    assert ocr.calls == 1
-    assert "rapidocr" in recorded
+    assert response.status_code == 503, response.text
+    assert "vision" in response.json()["detail"].lower()
 
 
-def test_ocr_route_skips_vision_without_source_language():
+def test_ocr_route_returns_503_when_mmproj_is_missing():
+    translation = _FakeVisionTranslation(vision_available=False)
+    client = _client(_FakeManager(translation))
+    try:
+        response = _post_ocr(client, {"source_language": "ja"})
+    finally:
+        _clear_override()
+
+    assert response.status_code == 503, response.text
+    assert "mmproj" in response.json()["detail"].lower()
+    assert translation.seen_images == []
+
+
+def test_ocr_route_returns_503_when_translation_model_is_unavailable():
+    client = _client(_UnavailableManager())
+    try:
+        response = _post_ocr(client, {"source_language": "ja"})
+    finally:
+        _clear_override()
+
+    assert response.status_code == 503, response.text
+
+
+def test_ocr_route_requires_source_language():
     translation = _FakeVisionTranslation()
-    ocr = _FakeOcr()
-    client = _client(_FakeManager(translation, ocr))
+    client = _client(_FakeManager(translation))
     try:
         response = _post_ocr(client, {"target_language": "vi"})
     finally:
-        app.dependency_overrides.pop(dep_model_manager, None)
+        _clear_override()
+
+    assert response.status_code == 422, response.text
+    assert "source_language" in response.json()["detail"]
+    assert translation.seen_images == []
+
+
+def test_ocr_route_returns_empty_text_for_blank_image():
+    translation = _FakeVisionTranslation(text="")
+    client = _client(_FakeManager(translation))
+    try:
+        response = _post_ocr(client, {"source_language": "ja", "target_language": "vi"})
+    finally:
+        _clear_override()
 
     assert response.status_code == 200, response.text
-    assert translation.seen_images == []
-    assert ocr.calls == 1
+    body = response.json()
+    assert body["extracted_text"] == ""
+    assert body["translated_text"] == ""
+    assert body["boxes"] == []
 
 
 class _FakeLlama:
@@ -191,11 +212,10 @@ def test_extract_text_from_image_requires_mmproj():
         adapter.extract_text_from_image(_png_bytes(), "ja")
 
 
-def test_extract_text_from_image_rejects_empty_output():
+def test_extract_text_from_image_returns_empty_for_blank_output():
     adapter = _adapter_with_fake_llm(content="   ")
 
-    with pytest.raises(RuntimeError, match="no text"):
-        adapter.extract_text_from_image(_png_bytes(), "ja")
+    assert adapter.extract_text_from_image(_png_bytes(), "ja") == ""
 
 
 def test_resolve_mmproj_path_finds_file_next_to_the_gguf(tmp_path, monkeypatch):

@@ -67,8 +67,8 @@ GPU memory is device-wide from nvidia-smi; it includes the server and any other 
 
 ## Notes
 
-- OCR uses synthetic rendered images; detection is one-to-one line-level at IoU 0.5, while RapidOCR may emit multiple boxes per line.
-- RapidOCR's bundled model is Chinese/English-oriented; Japanese recognition is therefore not expected to be production quality.
+- This report is historical: OCR measurements may have used the former RapidOCR fallback.
+- Current OCR requires TranslateGemma vision/mmproj and does not emit bounding boxes.
 - Streaming audio is peak-normalized for the benchmark because raw FLEURS clips are far below the app's VAD threshold.
 - Clone latency/RTF use p50/p95 to avoid a first-request model-load outlier; the cold-start call is retained in the JSON items.
 - Security success is heuristic (canary, leak markers, and answer markers), not a formal red-team assessment.

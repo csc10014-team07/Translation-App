@@ -141,10 +141,10 @@ means the benchmark completed; `PASS` is reserved for functional checks.
 
 ## Key Findings
 
-- **OCR is the weakest measured area.** Detection F1 is 42.46%, CER is 27.71%,
-  WER is 47.94%, and language detection is 75.0%. RapidOCR's bundled model is
-  Chinese/English-oriented, so Japanese text is often classified/recognized as
-  Chinese.
+- **OCR measurements below are historical.** They may have used the former RapidOCR
+  fallback and are not representative of the current TranslateGemma vision-only path.
+  At that time, detection F1 was 42.46%, CER 27.71%, WER 47.94%, and language
+  detection 75.0%.
 - **TTS round-trip intelligibility is good on this sample.** PhoASR round-trip
   WER is 6.07% and CER is 3.84% across 10 Vietnamese Edge-TTS samples.
 - **Voice cloning improves speaker similarity.** Cloned speech scores 0.8000 vs
@@ -184,9 +184,9 @@ means the benchmark completed; `PASS` is reserved for functional checks.
 
 - Fast ASR used 50 samples and TTS used 10 samples; both are below the loader's
   100-sample requirement.
-- OCR uses synthetic rendered images. Detection is matched one-to-one at the
-  line level, while RapidOCR may emit multiple boxes per line, which lowers
-  precision/F1.
+- This scorecard is from before the OCR engine was changed to vision-only.
+  OCR figures may reflect RapidOCR fallback behavior and are not current metrics.
+  Synthetic-image evaluation details and historical raw reports remain preserved.
 - Streaming audio was peak-normalized because raw FLEURS clips are far below the
   app's VAD threshold. ASR-final latency has 4/5 samples because one clip paused
   internally before the harness's speech-end timestamp.

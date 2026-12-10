@@ -12,8 +12,8 @@ class OCRResponse(BaseModel):
     extracted_text: str = Field(
         ...,
         description=(
-            "Raw text extracted from the image by TranslateGemma vision "
-            "(RapidOCR fallback)."
+            "Raw text extracted from the image by the TranslateGemma vision "
+            "encoder (empty string when the photo has no readable text)."
         ),
     )
     detected_language: str = Field(
@@ -30,7 +30,10 @@ class OCRResponse(BaseModel):
     )
     boxes: list[Any] = Field(
         default_factory=list,
-        description="Bounding box coordinates for detected text regions.",
+        description=(
+            "Deprecated: always empty. The vision encoder returns text only, "
+            "so no bounding boxes are produced."
+        ),
     )
     elapsed_ms: float = Field(
         default=0.0,

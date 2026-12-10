@@ -47,10 +47,10 @@ class Settings(BaseSettings):
     PHOASR_MODEL_ID: str = "Qualcomm-AI-Research/PhoASR-whisper-small"
     PHOASR_LOCAL_DIR: str = "./models/phoasr"
     GEMMA_GGUF_PATH: str = "./models/gemma/translategemma-4b-it.Q5_K_M.gguf"
-    # Vision encoder (mmproj) that lets TranslateGemma read text straight from a
-    # photo instead of RapidOCR. Set to "" to keep RapidOCR only.
+    # Vision encoder (mmproj) required by POST /api/ocr: TranslateGemma reads
+    # text straight from the photo. When this path is empty or missing, the
+    # adapter also looks for an mmproj file next to the GGUF.
     GEMMA_MMPROJ_PATH: str = "./models/gemma/translategemma-4b-it.mmproj-f16.gguf"
-    VISION_OCR_ENABLED: bool = True
 
     # ── Compute device ─────────────────────────────────────────────────────
     DEVICE: str = "cuda"

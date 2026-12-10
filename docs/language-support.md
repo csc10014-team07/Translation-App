@@ -13,9 +13,9 @@ Các file đã đọc:
 | Dịch | `backend/app/models/translation_adapter.py`, `backend/app/api/routes/translate.py`, `backend/app/schemas/translate.py` |
 | ASR | `backend/app/models/asr_adapter.py`, `backend/app/api/routes/asr.py`, `backend/app/schemas/asr.py` |
 | Stream | `backend/app/api/routes/stream.py` |
-| OCR | `backend/app/models/ocr_adapter.py`, `backend/app/api/routes/ocr.py`, `backend/app/schemas/ocr.py` |
+| OCR | `backend/app/models/translation_adapter.py`, `backend/app/api/routes/ocr.py`, `backend/app/schemas/ocr.py` |
 | TTS | `backend/app/models/tts_adapter.py`, `backend/app/api/routes/tts.py`, `backend/app/schemas/tts.py` |
-| Test (xác nhận) | `tests/test_translation_api.py`, `tests/test_translation_adapter.py`, `tests/test_tts_api.py`, `tests/test_ocr_adapter.py`, `tests/test_asr_api.py` |
+| Test (xác nhận) | `tests/test_translation_api.py`, `tests/test_translation_adapter.py`, `tests/test_tts_api.py`, `tests/test_vision_ocr.py`, `tests/test_asr_api.py` |
 
 ---
 
@@ -27,17 +27,17 @@ vì `LANGUAGE_NAMES` map cả hai dạng (xem mục 2).
 
 | Tên (tiếng Việt) | Tên bản ngữ | Mã backend | Dịch TỪ (nguồn) | Dịch SANG (đích) | ASR (nhập giọng nói) | OCR (quét chữ) | TTS (đọc to) | Ghi chú |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Tiếng Việt | Tiếng Việt | `vi` / `Vietnamese` / `vie` | Có | Có | **Có** (duy nhất) | **Có** | Edge-TTS (`vi-VN-HoaiMyNeural` / `vi-VN-NamMinhNeural`) | Ngôn ngữ gốc của toàn hệ thống: PhoASR chỉ nhận tiếng Việt; OCR nhận diện tiếng Việt bằng dấu; TTS **luôn** dùng Edge-TTS (không voice-clone). |
-| Tiếng Anh | English | `en` / `English` | Có | Có | Không | **Có** | Edge-TTS (`en-US-JennyNeural` / `en-US-GuyNeural`); Pocket TTS nếu có audio mẫu | OCR: chữ Latin không dấu → mặc định trả `en`. |
-| Tiếng Nhật | 日本語 | `ja` / `Japanese` | Có | Có | Không | **Có** (nhận diện kana) | Edge-TTS (`ja-JP-NanamiNeural` / `ja-JP-KeitaNeural`) | OCR nhận diện nhờ Hiragana/Katakana (`U+3040–30FF`). |
-| Tiếng Trung (Giản thể) | 中文 | `zh` / `Chinese` | Có | Có | Không | **Có** (nhận diện CJK) | Edge-TTS (`zh-CN-XiaoxiaoNeural` / `zh-CN-YunxiNeural`) | Mã là `zh`, **không phải** `zh-CN`. OCR nhận nhờ dải CJK `U+4E00–9FFF`. |
-| Tiếng Hàn | 한국어 | `ko` / `Korean` | Có | Có | Không | **Không chắc** | Edge-TTS (`ko-KR-SunHiNeural` / `ko-KR-InJoonNeural`) | `detect_language()` **không** có nhánh Hangul → chữ Hàn bị trả về mặc định `en`. |
-| Tiếng Pháp | Français | `fr` / `French` | Có | Có | Không | **Không chắc** | Edge-TTS (`fr-FR-DeniseNeural` / `fr-FR-HenriNeural`); Pocket TTS nếu có audio mẫu | Chữ Latin: có dấu thuộc bộ dấu tiếng Việt (é, è, ô, à…) rất dễ bị **nhận nhầm là `vi`**; không dấu → trả `en`. |
-| Tiếng Đức | Deutsch | `de` / `German` | Có | Có | Không | **Không chắc** | Edge-TTS (`de-DE-KatjaNeural` / `de-DE-KillianNeural`); Pocket TTS nếu có audio mẫu | Như trên: bị nhận nhầm `vi` (nếu có ä/ö/ü/ß không nằm trong tập dấu Việt → `en`). |
-| Tiếng Tây Ban Nha | Español | `es` / `Spanish` | Có | Có | Không | **Không chắc** | Edge-TTS (`es-ES-ElviraNeural` / `es-ES-AlvaroNeural`); Pocket TTS nếu có audio mẫu | Có ñ/á/é/í → dễ nhận nhầm `vi` (é/í/ó nằm trong tập dấu Việt). |
-| Tiếng Bồ Đào Nha | Português | `pt` / `Portuguese` | Có | Có | Không | **Không chắc** | Edge-TTS (`pt-BR-FranciscaNeural` / `pt-BR-AntonioNeural`); Pocket TTS nếu có audio mẫu | Có ã/õ/ç/á → dễ nhận nhầm `vi`. |
-| Tiếng Nga | Русский | `ru` / `Russian` | Có | Có | Không | **Không chắc** | Edge-TTS (`ru-RU-SvetlanaNeural` / `ru-RU-DmitryNeural`) | Chữ Cyrillic **không** có nhánh nhận diện → trả mặc định `en`. |
-| Tiếng Ý | Italiano | `it` / `Italian` | Có | Có | Không | **Không chắc** | Edge-TTS (`it-IT-ElsaNeural` / `it-IT-DiegoNeural`); Pocket TTS nếu có audio mẫu | Chữ Latin có dấu (à/è/ì/ò/ù) → dễ nhận nhầm `vi`. |
+| Tiếng Việt | Tiếng Việt | `vi` / `Vietnamese` / `vie` | Có | Có | **Có** (duy nhất) | **Có** | Edge-TTS (`vi-VN-HoaiMyNeural` / `vi-VN-NamMinhNeural`) | Ngôn ngữ gốc của toàn hệ thống: PhoASR chỉ nhận tiếng Việt; OCR dùng vision với `source_language='vi'`; TTS **luôn** dùng Edge-TTS (không voice-clone). |
+| Tiếng Anh | English | `en` / `English` | Có | Có | Không | **Có** | Edge-TTS (`en-US-JennyNeural` / `en-US-GuyNeural`); Pocket TTS nếu có audio mẫu | OCR dùng vision với `source_language='en'`. |
+| Tiếng Nhật | 日本語 | `ja` / `Japanese` | Có | Có | Không | **Có** (vision) | Edge-TTS (`ja-JP-NanamiNeural` / `ja-JP-KeitaNeural`) | OCR dùng vision với `source_language='ja'`. |
+| Tiếng Trung (Giản thể) | 中文 | `zh` / `Chinese` | Có | Có | Không | **Có** (vision) | Edge-TTS (`zh-CN-XiaoxiaoNeural` / `zh-CN-YunxiNeural`) | Mã là `zh`, **không phải** `zh-CN`. OCR dùng vision với `source_language='zh'`. |
+| Tiếng Hàn | 한국어 | `ko` / `Korean` | Có | Có | Không | Không mở trên app | Edge-TTS (`ko-KR-SunHiNeural` / `ko-KR-InJoonNeural`) | App chưa mở OCR cho tiếng Hàn; backend vision cần `source_language='ko'` + mmproj. |
+| Tiếng Pháp | Français | `fr` / `French` | Có | Có | Không | Không mở trên app | Edge-TTS (`fr-FR-DeniseNeural` / `fr-FR-HenriNeural`); Pocket TTS nếu có audio mẫu | App chưa mở OCR cho tiếng Pháp; backend vision cần `source_language='fr'`. |
+| Tiếng Đức | Deutsch | `de` / `German` | Có | Có | Không | Không mở trên app | Edge-TTS (`de-DE-KatjaNeural` / `de-DE-KillianNeural`); Pocket TTS nếu có audio mẫu | App chưa mở OCR cho tiếng Đức; backend vision cần `source_language='de'`. |
+| Tiếng Tây Ban Nha | Español | `es` / `Spanish` | Có | Có | Không | Không mở trên app | Edge-TTS (`es-ES-ElviraNeural` / `es-ES-AlvaroNeural`); Pocket TTS nếu có audio mẫu | App chưa mở OCR cho tiếng Tây Ban Nha; backend vision cần `source_language='es'`. |
+| Tiếng Bồ Đào Nha | Português | `pt` / `Portuguese` | Có | Có | Không | Không mở trên app | Edge-TTS (`pt-BR-FranciscaNeural` / `pt-BR-AntonioNeural`); Pocket TTS nếu có audio mẫu | App chưa mở OCR cho tiếng Bồ Đào Nha; backend vision cần `source_language='pt'`. |
+| Tiếng Nga | Русский | `ru` / `Russian` | Có | Có | Không | Không mở trên app | Edge-TTS (`ru-RU-SvetlanaNeural` / `ru-RU-DmitryNeural`) | App chưa mở OCR cho tiếng Nga; backend vision cần `source_language='ru'`. |
+| Tiếng Ý | Italiano | `it` / `Italian` | Có | Có | Không | Không mở trên app | Edge-TTS (`it-IT-ElsaNeural` / `it-IT-DiegoNeural`); Pocket TTS nếu có audio mẫu | App chưa mở OCR cho tiếng Ý; backend vision cần `source_language='it'`. |
 | *(Tiếng Hà Lan)* | Nederlands | `nl` / `dutch` | Không | Không | Không | Không | **Chỉ Pocket TTS** (không có voice Edge) | **Không** có trong `LANGUAGE_NAMES` → dịch không được; TTS qua luồng mặc định (không audio mẫu) sẽ **lỗi 400**. Coi như **không hỗ trợ**. |
 
 ### Con số tổng hợp
@@ -46,7 +46,7 @@ vì `LANGUAGE_NAMES` map cả hai dạng (xem mục 2).
 | --- | --- | --- |
 | Ngôn ngữ **dịch** (nguồn & đích, `LANGUAGE_NAMES`) | **11** | vi, en, ja, zh, ko, fr, de, es, pt, ru, it |
 | **ASR** (nhập giọng nói) | **1** | vi |
-| **OCR** nhận diện chắc chắn | **4** | vi, en, ja, zh |
+| **OCR** app mở (vision) | **4** | vi, en, ja, zh |
 | **TTS** qua Edge-TTS | **11** | vi, en, ja, zh, ko, fr, de, es, pt, it, ru |
 | **TTS** qua Pocket TTS (voice-clone) | **7** | en, fr, de, es, pt, it, nl |
 | Ngôn ngữ **đích** đọc to được | **11** | như Edge-TTS (mọi ngôn ngữ dịch đều có voice đọc) |
@@ -116,30 +116,19 @@ vì `LANGUAGE_NAMES` map cả hai dạng (xem mục 2).
   → Nói cách khác: **stream luôn transcribe tiếng Việt**, bất kể client khai báo
   `source_lang` là gì. Chỉ `target_lang` là có hiệu lực thật (dịch + đọc to).
 
-### 2.4. OCR (`/api/ocr`) — nhận diện thô + đoán bằng luật dấu
+### 2.4. OCR (`/api/ocr`) — chỉ TranslateGemma vision
 
-- `ocr_adapter.py` nạp **RapidOCR CPU mặc định** (`RapidOCR()`, ONNX Runtime,
-  0 MB VRAM) → **model mặc định bộ `ch` (Trung + Anh + số)**, hợp với dấu Latinh
-  và CJK, **không** đảm bảo cho Hangul/Cyrillic.
-- `detect_language(text)` chỉ có **4 nhánh**, theo thứ tự:
-  1. Có ký tự dấu tiếng Việt (à á ả … ơ ư đ) → `vi`
-  2. Có Hiragana/Katakana → `ja`
-  3. Có CJK Unified Ideograph → `zh`
-  4. Còn lại → `en`
-  - Rỗng/khoảng trắng → `en`.
-  - Vậy `detect_language` **chỉ có thể trả về** `vi`, `ja`, `zh`, `en`.
-- Hệ quả (đọc mã + test `test_ocr_adapter.py`):
-  - **Chắc chắn:** tiếng Việt, Anh, Nhật, Trung.
-  - **Không chắc:** Pháp/Đức/Tây Ban Nha/Bồ Đào Nha (Latin) — chữ **có dấu** rơi
-    vào tập dấu Việt → **nhận nhầm `vi`**; **không dấu** → `en`.
-    **Hàn** (Hangul), **Nga** (Cyrillic) → **bị trả `en`**.
-- `routes/ocr.py`:
-  - `target_language` **không** bị validate danh sách; nếu client **không** gửi
-    thì tự chọn: `detected == "vi" → "en"`, ngược lại `→ "vi"`.
-  - `source_language`: nếu client gửi thì **dùng thẳng**; nếu không thì lấy
-    `detected_lang`.
-  - Nếu `extracted_text` rỗng → `translated_text = ""` (bỏ qua bước dịch).
-  - Lỗi dịch Stage 2 → **HTTP 502**; lỗi OCR engine → 503.
+- RapidOCR đã bị bỏ hoàn toàn; `models/ocr_adapter.py` không còn tồn tại.
+  `/api/ocr` đọc ảnh bằng vision encoder (mmproj) của TranslateGemma.
+- `source_language` là **bắt buộc**: vision encoder không tự đoán ngôn ngữ từ
+  ảnh. Thiếu trường này → **HTTP 422**.
+- Nếu model/mmproj chưa nạp → **HTTP 503** với thông báo rõ (không fallback).
+  Ảnh không có chữ → **200** với `extracted_text=""`.
+- `detected_language` là mã chuẩn hoá từ `source_language`
+  (`Japanese` / `ja-JP` → `ja`), không còn đoán bằng dấu.
+- `boxes` luôn là `[]` (vision chỉ trả text, không có toạ độ).
+- Stage 2 dịch: `target_language` rỗng → `vi→en`, còn lại `→vi`;
+  lỗi dịch → **HTTP 502**; `extracted_text` rỗng → bỏ qua dịch.
 
 ### 2.5. TTS (`/api/tts`) — **có** kiểm tra ngôn ngữ, chọn engine theo luật cứng
 

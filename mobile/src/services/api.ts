@@ -161,7 +161,8 @@ export async function ocrImage(
   if (targetLanguage) form.append('target_language', targetLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);
-  // Lets the backend read the photo with TranslateGemma vision instead of RapidOCR.
+  // Required: the backend reads the photo with TranslateGemma vision, which
+  // needs the source language up front (there is no OCR fallback).
   if (sourceLanguage) form.append('source_language', sourceLanguage);
   // Backend crops with PIL; skip it when the frame covers the whole photo.
   if (region && !isWholeImage(region)) form.append('region', regionToParam(region));

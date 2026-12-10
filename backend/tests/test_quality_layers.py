@@ -8,7 +8,6 @@ import time
 import types
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 
 import app.api.routes.ocr as ocr_route
 import numpy as np
@@ -29,6 +28,8 @@ from starlette.testclient import TestClient
 
 
 class _FakeTranslation:
+    vision_available = True
+
     def __init__(self, delay_s: float = 0.0) -> None:
         self.delay_s = delay_s
 
@@ -40,30 +41,30 @@ class _FakeTranslation:
         time.sleep(self.delay_s)
         return f"translated:{text}"
 
+    def extract_text_from_image(self, image_bytes: bytes, source_language: str) -> str:
+        time.sleep(0.05)
+        return "Hello"
+
 
 class _FakeManager:
     _is_started = True
 
     def __init__(self, translation: _FakeTranslation | None = None) -> None:
         self.translation = translation or _FakeTranslation()
-        self.ocr = SimpleNamespace(extract_text=self._extract_text)
-
-    @staticmethod
-    def _extract_text(image_bytes: bytes) -> tuple[str, str, list]:
-        time.sleep(0.05)
-        return "Hello", "en", []
 
     async def get_translation(self) -> _FakeTranslation:
         return self.translation
-
-    async def get_ocr(self):
-        return self.ocr
 
     def get_status(self) -> dict:
         return {
             "device": "cpu",
             "started": True,
-            "models_loaded": {"asr": False, "translation": True, "ocr": True, "tts_pocket": False},
+            "models_loaded": {
+                "asr": False,
+                "translation": True,
+                "vision_ocr": True,
+                "tts_pocket": False,
+            },
             "load_errors": {},
         }
 
@@ -195,7 +196,7 @@ def test_bug_04_vram_metrics_are_bounded(monkeypatch):
 @pytest.mark.integration
 @pytest.mark.profiling
 def test_bug_05_ocr_latency_excludes_translation_stage(monkeypatch):
-    """BUG-05: the rapidocr metric must measure OCR, not OCR plus translation."""
+    """BUG-05: the vision OCR metric must measure OCR, not OCR plus translation."""
     recorded: dict[str, float] = {}
     manager = _FakeManager(translation=_FakeTranslation(delay_s=0.2))
     client = _client_with_manager(manager)
@@ -208,7 +209,7 @@ def test_bug_05_ocr_latency_excludes_translation_stage(monkeypatch):
         response = client.post(
             "/api/ocr",
             files={"image": ("notice.png", _png_bytes(), "image/png")},
-            data={"target_language": "vi"},
+            data={"source_language": "en", "target_language": "vi"},
         )
     finally:
         _clear_overrides()
@@ -216,8 +217,8 @@ def test_bug_05_ocr_latency_excludes_translation_stage(monkeypatch):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["translated_text"] == "translated:Hello"
-    assert "rapidocr" in recorded
-    assert recorded["rapidocr"] < body["elapsed_ms"] * 0.75
+    assert "gemma_vision" in recorded
+    assert recorded["gemma_vision"] < body["elapsed_ms"] * 0.75
 
 
 @pytest.mark.integration

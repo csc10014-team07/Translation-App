@@ -213,7 +213,7 @@ banner "Context-Aware Translation System Setup"
 
 # ── Stage 1: Hardware & Compute Device ─────────────────────────────────────
 stage "Hardware & Compute Device Selection"
-say "Detecting available compute hardware for AI models (PhoASR + TranslateGemma + RapidOCR)."
+say "Detecting available compute hardware for AI models (PhoASR + TranslateGemma vision)."
 
 local_gpu="none"
 default_device="cpu"

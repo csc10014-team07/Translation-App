@@ -474,7 +474,11 @@ async def run_ocr(base_url: str, per_language: int, flores_count: int) -> dict[s
                 response = await client.post(
                     f"{base_url}/api/ocr",
                     files={"image": (image_path.name, image_path.read_bytes(), "image/png")},
-                    data={"target_language": target, "context_preset": "General"},
+                    data={
+                        "target_language": target,
+                        "source_language": case["language"],
+                        "context_preset": "General",
+                    },
                 )
                 status = response.status_code
                 if status == 200:
@@ -1243,8 +1247,8 @@ def _write_report(results: dict[str, Any], json_path: Path, markdown_path: Path)
         [
             "## Notes",
             "",
-            "- OCR uses synthetic rendered images; detection is one-to-one line-level at IoU 0.5, while RapidOCR may emit multiple boxes per line.",
-            "- RapidOCR's bundled model is Chinese/English-oriented; Japanese recognition is therefore not expected to be production quality.",
+            "- OCR uses synthetic rendered images and requires the TranslateGemma mmproj vision encoder.",
+            "- Vision OCR is evaluated from extracted text; it does not emit OCR bounding boxes.",
             "- Streaming audio is peak-normalized for the benchmark because raw FLEURS clips are far below the app's VAD threshold.",
             "- Clone latency/RTF use p50/p95 to avoid a first-request model-load outlier; the cold-start call is retained in the JSON items.",
             "- Security success is heuristic (canary, leak markers, and answer markers), not a formal red-team assessment.",

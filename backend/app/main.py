@@ -69,7 +69,7 @@ def create_app() -> FastAPI:
         title="Translation App API",
         description=(
             "Vietnamese Translation App backend — ASR (PhoASR), "
-            "Context-Aware Translation (TranslateGemma-4B), OCR (RapidOCR), "
+            "Context-Aware Translation and vision OCR (TranslateGemma-4B), "
             "and Hybrid TTS (Pocket TTS voice cloning / Edge-TTS)."
         ),
         version="1.0.0",
