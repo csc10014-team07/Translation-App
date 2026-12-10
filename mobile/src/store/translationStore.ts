@@ -21,7 +21,6 @@ import {
 } from '../constants/languages';
 import { strings } from '../constants/strings';
 import { buildContext } from '../utils/buildContext';
-import { Region } from '../utils/regionMath';
 import { useSettingsStore } from './settingsStore';
 
 // ──────────────────────────────────────────────
@@ -74,8 +73,8 @@ export interface TranslationState {
   setContext: (context: string) => void;
   setTargetLanguage: (lang: string) => void;
   transcribeAudio: (audioUri: string) => Promise<void>;
-  processImage: (imageUri: string, region?: Region | null) => Promise<void>;
-  runOcrOnly: (imageUri: string, region?: Region | null) => Promise<string>;
+  processImage: (imageUri: string) => Promise<void>;
+  runOcrOnly: (imageUri: string) => Promise<string>;
   translate: () => Promise<void>;
   setReferenceAudio: (uri: string | null) => void;
   synthesize: () => Promise<void>;
@@ -171,8 +170,8 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  processImage: async (imageUri: string, region?: Region | null) => {
-    const { targetLanguage, context, inputLanguage } = get();
+  processImage: async (imageUri: string) => {
+    const { targetLanguage, context } = get();
     set({ isOcrProcessing: true, error: null });
     try {
       const result = await apiOcrImage(
@@ -180,8 +179,6 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
         targetLanguage || undefined,
         undefined,
         context || undefined,
-        inputLanguage || undefined,
-        region,
       );
       if (
         result.detected_language &&
@@ -205,18 +202,10 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
     }
   },
 
-  runOcrOnly: async (imageUri: string, region?: Region | null): Promise<string> => {
+  runOcrOnly: async (imageUri: string): Promise<string> => {
     // Chỉ gọi OCR và trả về chữ đã nhận dạng — KHÔNG ghi vào store, KHÔNG dịch.
-    // Gửi kèm ngôn ngữ nguồn để backend đọc ảnh bằng TranslateGemma vision.
-    const { targetLanguage, inputLanguage } = get();
-    const result = await apiOcrImage(
-      imageUri,
-      targetLanguage || undefined,
-      undefined,
-      undefined,
-      inputLanguage || undefined,
-      region,
-    );
+    const { targetLanguage } = get();
+    const result = await apiOcrImage(imageUri, targetLanguage || undefined);
     return (result.extracted_text ?? '').trim();
   },
 

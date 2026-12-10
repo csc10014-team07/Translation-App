@@ -202,7 +202,7 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 | Feature | How It Works | Backend Seam |
 | :--- | :--- | :--- |
 | **Speech Translation (ASR)** | Hold the microphone button to record Vietnamese speech; PhoASR converts speech into Vietnamese text. | `POST /api/asr` |
-| **Camera / Photo Translation** | Take a photo of signs, menus, or documents, drag a frame over the exact region to translate, then TranslateGemma reads that region with its vision encoder (RapidOCR on CPU is the fallback when the source language is not sent) and translates it. | `POST /api/ocr` |
+| **Camera / Photo Translation** | Take a photo of signs, menus, or documents; RapidOCR extracts text blocks and feeds them into TranslateGemma. | `POST /api/ocr` |
 | **Context Steered Translation** | Choose context presets (Medical, Daily, Tech) or type custom context to steer translations. | `POST /api/translate` |
 | **Voice Cloning & TTS** | Record a 5-second reference sample to clone your voice for translated audio playback via Pocket TTS. | `POST /api/tts` |
 | **Real-Time Streaming** | Live microphone streaming with speech pause detection and progressive token generation. | `WebSocket /ws/stream` |
@@ -214,7 +214,7 @@ export const WS_BASE_URL = 'wss://translation-app.tail5cd238.ts.net/ws/stream';
 - `GET /health`: Core health probe reporting device status and allocated GPU VRAM.
 - `POST /api/translate`: Context-aware text translation with multi-tier fallback.
 - `POST /api/asr`: Vietnamese speech-to-text multipart audio endpoint.
-- `POST /api/ocr`: Image text extraction (TranslateGemma vision, RapidOCR fallback) and contextual translation.
+- `POST /api/ocr`: Two-stage image text extraction and contextual translation.
 - `POST /api/tts`: Hybrid speech synthesis and CPU voice cloning.
 - `WebSocket /ws/stream`: Bi-directional real-time speech and token streaming.
 

@@ -9,16 +9,10 @@ from pydantic import BaseModel, Field
 class OCRResponse(BaseModel):
     """Response returned by POST /api/ocr."""
 
-    extracted_text: str = Field(
-        ...,
-        description=(
-            "Raw text extracted from the image by TranslateGemma vision "
-            "(RapidOCR fallback)."
-        ),
-    )
+    extracted_text: str = Field(..., description="Raw text extracted by RapidOCR.")
     detected_language: str = Field(
         default="en",
-        description="Language of the extracted text (vi, en, zh, ja, etc.).",
+        description="Auto-detected language of extracted text (vi, en, zh, ja, etc.).",
     )
     target_language: str = Field(
         default="en",

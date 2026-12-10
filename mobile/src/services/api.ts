@@ -2,7 +2,6 @@ import axios from 'axios';
 import * as FileSystem from 'expo-file-system';
 import { API_BASE_URL, WS_BASE_URL } from '../config/api';
 import { DEFAULT_SOURCE_CODE } from '../constants/languages';
-import { Region, isWholeImage, regionToParam } from '../utils/regionMath';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -140,17 +139,13 @@ export async function transcribeAudio(
 }
 
 /**
- * POST /api/ocr — send an image file and get back the recognized text plus its
- * translation. `region` lets the user translate only the part of the photo
- * inside the frame they picked on screen.
+ * POST /api/ocr — send an image file and get back Vietnamese text.
  */
 export async function ocrImage(
   imageUri: string,
   targetLanguage?: string,
   contextPreset?: string,
   customContext?: string,
-  sourceLanguage?: string,
-  region?: Region | null,
 ): Promise<OCRResponse> {
   const form = new FormData();
   const fileName = imageUri.split('/').pop() ?? 'image.jpg';
@@ -161,10 +156,6 @@ export async function ocrImage(
   if (targetLanguage) form.append('target_language', targetLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);
-  // Lets the backend read the photo with TranslateGemma vision instead of RapidOCR.
-  if (sourceLanguage) form.append('source_language', sourceLanguage);
-  // Backend crops with PIL; skip it when the frame covers the whole photo.
-  if (region && !isWholeImage(region)) form.append('region', regionToParam(region));
 
   const response = await apiClient.post<OCRResponse>('/api/ocr', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
