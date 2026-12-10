@@ -36,6 +36,37 @@ def _normalize_text(text: str) -> str:
     return " ".join(str(text).replace("\u00a0", " ").split()).strip().lower()
 
 
+def _normalize_text_key(text: str) -> str:
+    """Normalization for dedupe: ignore spacing/punctuation differences from OCR noise."""
+    norm = _normalize_text(text)
+    # Keep letters/digits (unicode-aware) to merge variants like 'Ca phe ...' vs 'Caphe...'
+    chars: list[str] = []
+    for ch in norm:
+        if ch.isalnum():
+            chars.append(ch)
+        # drop punctuation/spaces/symbols
+    return "".join(chars)
+
+
+def _is_same_text_for_dedupe(a: str, b: str) -> bool:
+    na = _normalize_text(a)
+    nb = _normalize_text(b)
+    if na == nb:
+        return True
+    ka = _normalize_text_key(a)
+    kb = _normalize_text_key(b)
+    if not ka or not kb:
+        return False
+    if ka == kb:
+        return True
+    # Conservative fuzzy match for minor OCR char errors on same line/position.
+    if abs(len(ka) - len(kb)) > max(2, len(max(ka, kb, key=len)) // 10):
+        return False
+    from difflib import SequenceMatcher
+
+    return SequenceMatcher(None, ka, kb).ratio() >= 0.92
+
+
 def _prepare_ocr_images(image_bytes: bytes) -> list[tuple[str, bytes, float, float]]:
     """Build deterministic OCR variants to improve recall on camera photos.
 
@@ -157,17 +188,21 @@ def _merge_ocr_items(item_groups: list[list[dict[str, Any]]]) -> list[dict[str, 
                 continue
             box = it.get("box") or []
             x1, y1, x2, y2 = _bbox_from_points(box)
-            key_text = _normalize_text(text)
             dup_idx = None
             for idx, existing in enumerate(merged):
                 ex1, ey1, ex2, ey2 = _bbox_from_points(existing.get("box") or [])
-                same_text = _normalize_text(str(existing.get("text", ""))) == key_text
+                existing_text = str(existing.get("text", ""))
+                same_text = _is_same_text_for_dedupe(existing_text, text)
                 close_pos = (
                     abs(ex1 - x1) < 24 and abs(ey1 - y1) < 24
                     and abs(ex2 - x2) < 24 and abs(ey2 - y2) < 24
                 )
                 same_line = abs(ey1 - y1) < 18 and abs(ey2 - y2) < 18
-                if same_text and (close_pos or same_line):
+                # If same position/line and one text contains the other (OCR split/merge noise), treat as duplicate.
+                ka = _normalize_text_key(existing_text)
+                kb = _normalize_text_key(text)
+                containment_dup = bool(ka and kb and (ka in kb or kb in ka) and min(len(ka), len(kb)) >= 6)
+                if (same_text and (close_pos or same_line)) or (containment_dup and (close_pos or same_line)):
                     dup_idx = idx
                     break
             if dup_idx is None:
@@ -176,9 +211,16 @@ def _merge_ocr_items(item_groups: list[list[dict[str, Any]]]) -> list[dict[str, 
                 existing = merged[dup_idx]
                 old_score = float(existing.get("score", 0.0) or 0.0)
                 new_score = float(it.get("score", 0.0) or 0.0)
-                if new_score > old_score or (
-                    len(text) > len(str(existing.get("text", ""))) and new_score >= old_score - 0.05
-                ):
+                old_text = str(existing.get("text", ""))
+                # Prefer higher score; if scores close, prefer the more readable/spaced text.
+                better = new_score > old_score + 0.01
+                if not better and abs(new_score - old_score) <= 0.01:
+                    old_spaces = old_text.count(" ")
+                    new_spaces = text.count(" ")
+                    old_clean = _normalize_text_key(old_text)
+                    new_clean = _normalize_text_key(text)
+                    better = (new_spaces > old_spaces) or (len(new_clean) > len(old_clean) and new_spaces >= old_spaces)
+                if better:
                     merged[dup_idx] = {"box": box, "text": text, "score": new_score}
     return _sort_and_group_items(merged)
 
