@@ -253,6 +253,21 @@ def test_expand_block_quad_keeps_a_box_that_already_fits():
     assert grown == quad
 
 
+def test_expand_block_quad_uses_the_space_above_when_the_below_is_taken():
+    """Growth is vertical only and never crosses a neighbouring block."""
+    quad = [[16, 260], [330, 260], [330, 320], [16, 320]]
+    blockers = [(16, 340, 330, 400)]
+
+    grown = image_renderer._expand_block_quad(
+        quad, "mot ban dich rat dai " * 40, None, 60, blockers, 420, 420
+    )
+
+    left, top, right, bottom = image_renderer._bounds(grown)
+    assert left == 16 and right == 330
+    assert top < 260
+    assert bottom <= 320
+
+
 def test_fit_text_marks_the_cut_when_the_minimum_font_still_overflows():
     """The last visible line ends with an ellipsis instead of running over."""
     draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
