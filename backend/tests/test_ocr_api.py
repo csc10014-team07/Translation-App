@@ -69,7 +69,7 @@ def test_ocr_two_stage_vietnamese_menu(override_manager):
 
     resp = _post(
         {"image": ("menu.png", buf.getvalue(), "image/png")},
-        {"source_language": "vi", "target_language": "en", "context_preset": "Travel"},
+        {"source_language": "vi", "target_language": "en", "context_preset": "Travel", "include_translation": "true"},
     )
 
     assert resp.status_code == 200, resp.text
@@ -100,7 +100,7 @@ def test_ocr_two_stage_english_notice(override_manager):
 
     resp = _post(
         {"image": ("notice.png", buf.getvalue(), "image/png")},
-        {"source_language": "en", "target_language": "vi", "context_preset": "Technical"},
+        {"source_language": "en", "target_language": "vi", "context_preset": "Technical", "include_translation": "true"},
     )
 
     assert resp.status_code == 200, resp.text

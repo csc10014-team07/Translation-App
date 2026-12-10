@@ -209,7 +209,7 @@ def test_bug_05_ocr_latency_excludes_translation_stage(monkeypatch):
         response = client.post(
             "/api/ocr",
             files={"image": ("notice.png", _png_bytes(), "image/png")},
-            data={"source_language": "en", "target_language": "vi"},
+            data={"source_language": "en", "target_language": "vi", "include_translation": "true"},
         )
     finally:
         _clear_overrides()

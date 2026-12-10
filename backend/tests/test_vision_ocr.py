@@ -35,6 +35,7 @@ class _FakeVisionTranslation:
         self.error = error
         self.vision_available = vision_available
         self.seen_images: list[tuple[bytes, str]] = []
+        self.translate_calls: list[str] = []
 
     def extract_text_from_image(self, image_bytes: bytes, source_language: str) -> str:
         if self.error is not None:
@@ -43,6 +44,7 @@ class _FakeVisionTranslation:
         return self.text
 
     def translate(self, text: str, **kwargs) -> str:
+        self.translate_calls.append(text)
         return self.translated
 
 
@@ -91,7 +93,12 @@ def test_ocr_route_reads_image_with_vision(monkeypatch):
     client = _client(_FakeManager(translation))
     try:
         response = _post_ocr(
-            client, {"source_language": "ja", "target_language": "vi"}
+            client,
+            {
+                "source_language": "ja",
+                "target_language": "vi",
+                "include_translation": "true",
+            },
         )
     finally:
         _clear_override()
@@ -104,7 +111,68 @@ def test_ocr_route_reads_image_with_vision(monkeypatch):
     assert body["translated_text"] == "Xin chào thế giới"
     assert body["boxes"] == []
     assert translation.seen_images[0][1] == "ja"
+    assert translation.translate_calls == ["こんにちは世界"]
     assert "gemma_vision" in recorded
+
+
+def test_ocr_route_is_ocr_only_by_default():
+    """Without include_translation the backend must not translate at all."""
+    translation = _FakeVisionTranslation()
+    client = _client(_FakeManager(translation))
+    try:
+        response = _post_ocr(
+            client, {"source_language": "ja", "target_language": "vi"}
+        )
+    finally:
+        _clear_override()
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["extracted_text"] == "こんにちは世界"
+    assert body["translated_text"] == ""
+    assert translation.translate_calls == []
+
+
+def test_ocr_route_ocr_only_survives_translation_failure():
+    """A broken translate() must not discard a successful OCR read."""
+
+    class _BrokenTranslate(_FakeVisionTranslation):
+        def translate(self, text: str, **kwargs) -> str:
+            raise RuntimeError("translator down")
+
+    translation = _BrokenTranslate()
+    client = _client(_FakeManager(translation))
+    try:
+        response = _post_ocr(client, {"source_language": "ja"})
+    finally:
+        _clear_override()
+
+    assert response.status_code == 200, response.text
+    assert response.json()["extracted_text"] == "こんにちは世界"
+
+
+def test_ocr_route_include_translation_failure_returns_502():
+    """Callers who explicitly opt into translation still get a clear 502."""
+
+    class _BrokenTranslate(_FakeVisionTranslation):
+        def translate(self, text: str, **kwargs) -> str:
+            raise RuntimeError("translator down")
+
+    translation = _BrokenTranslate()
+    client = _client(_FakeManager(translation))
+    try:
+        response = _post_ocr(
+            client,
+            {
+                "source_language": "ja",
+                "target_language": "vi",
+                "include_translation": "true",
+            },
+        )
+    finally:
+        _clear_override()
+
+    assert response.status_code == 502, response.text
 
 
 @pytest.mark.parametrize("error", [RuntimeError("mmproj not loaded"), ValueError("bad bitmap")])

@@ -54,6 +54,16 @@ def client_and_manager():
         app.dependency_overrides.pop(dep_model_manager, None)
 
 
+def _jpeg_bytes_with_exif_rotation(size: tuple[int, int] = _IMAGE_SIZE) -> bytes:
+    """JPEG stored landscape (400x200) whose EXIF tag says 'rotate 90°'."""
+    img = Image.new("RGB", size, color=(255, 255, 255))
+    exif = img.getexif()
+    exif[274] = 6  # EXIF ImageOrientation: rotate 90° CW once upright
+    buf = io.BytesIO()
+    img.save(buf, format="JPEG", exif=exif.tobytes())
+    return buf.getvalue()
+
+
 def test_region_crops_the_image_before_vision(client_and_manager):
     client, manager = client_and_manager
 
@@ -64,6 +74,7 @@ def test_region_crops_the_image_before_vision(client_and_manager):
             "source_language": "ja",
             "target_language": "vi",
             "region": "0.25,0.25,0.75,0.75",
+            "include_translation": "true",
         },
     )
 
@@ -96,6 +107,34 @@ def test_without_region_the_image_is_untouched(client_and_manager):
 
     assert response.status_code == 200, response.text
     assert manager.translation.sizes == [_IMAGE_SIZE]
+
+
+def test_whole_image_is_rotated_to_exif_orientation_before_vision(client_and_manager):
+    """Stored 400x200 + EXIF rotate tag must arrive at vision as 200x400."""
+    client, manager = client_and_manager
+
+    response = client.post(
+        "/api/ocr",
+        files={"image": ("photo.jpg", _jpeg_bytes_with_exif_rotation(), "image/jpeg")},
+        data={"source_language": "ja"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert manager.translation.sizes == [(200, 400)]
+
+
+def test_region_crop_uses_upright_dimensions_after_exif_rotation(client_and_manager):
+    """Region fractions are against the upright photo, after rotation."""
+    client, manager = client_and_manager
+
+    response = client.post(
+        "/api/ocr",
+        files={"image": ("photo.jpg", _jpeg_bytes_with_exif_rotation(), "image/jpeg")},
+        data={"source_language": "ja", "region": "0,0,0.5,1.0"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert manager.translation.sizes == [(100, 400)]
 
 
 @pytest.mark.parametrize(

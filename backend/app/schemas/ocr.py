@@ -26,7 +26,10 @@ class OCRResponse(BaseModel):
     )
     translated_text: str = Field(
         default="",
-        description="Context-aware translated text produced by TranslateGemma.",
+        description=(
+            "Context-aware translated text produced by TranslateGemma. Empty "
+            "unless the request set include_translation=true."
+        ),
     )
     boxes: list[Any] = Field(
         default_factory=list,

@@ -89,17 +89,49 @@ def _crop_to_region(image_bytes: bytes, box: tuple[float, float, float, float]) 
     return buffer.getvalue()
 
 
+def _normalize_orientation(image_bytes: bytes) -> bytes:
+    """Return image bytes already rotated to their EXIF orientation.
+
+    Phones often store portrait photos sideways plus an EXIF orientation
+    tag telling viewers to rotate them. Vision encoders read raw pixels,
+    so without this step a whole-image request can send sideways text.
+    The region-crop path already transposed via ``_crop_to_region``; this
+    makes every path upright before any crop or model call. Images with
+    no rotation tag (or orientation 1) are returned untouched, keeping
+    the original format, bytes, and quality exactly as uploaded.
+    """
+    with Image.open(io.BytesIO(image_bytes)) as pil_img:
+        orientation = pil_img.getexif().get(274)  # EXIF ImageOrientation tag
+        if orientation in (None, 1):
+            return image_bytes
+        source_format = pil_img.format
+        upright = ImageOps.exif_transpose(pil_img)
+        if upright is pil_img:
+            return image_bytes
+        buffer = io.BytesIO()
+        if source_format == "PNG":
+            upright.save(buffer, format="PNG")
+        else:
+            upright.convert("RGB").save(buffer, format="JPEG", quality=90)
+        return buffer.getvalue()
+
+
 @router.post(
     "",
     response_model=OCRResponse,
-    summary="Extract and translate text from an image",
+    summary="Extract text from an image (translation opt-in)",
     description=(
         "Upload an image file (PNG, JPEG, WebP, BMP, TIFF) to read its text with "
-        "TranslateGemma's vision encoder and produce a context-aware translation. "
-        "*source_language* is required because the encoder cannot infer it. "
-        "Send region='x0,y0,x1,y1' (normalized to 0..1) to translate only the "
-        "part of the photo the user selected. Returns 503 when the vision "
-        "encoder (mmproj) is not loaded."
+        "TranslateGemma's vision encoder. *source_language* is required because "
+        "the encoder cannot infer it. By default this endpoint is OCR-only and "
+        "returns *extracted_text* without translating — clients that already "
+        "have a translation step (e.g. the mobile app's Home screen, which "
+        "applies the user's context) should use this mode so the text is not "
+        "translated twice. Send *include_translation=true* to also produce a "
+        "context-aware *translated_text* in the same call (a translation "
+        "failure then returns 502). Send region='x0,y0,x1,y1' (normalized to "
+        "0..1) to translate only the part of the photo the user selected. "
+        "Returns 503 when the vision encoder (mmproj) is not loaded."
     ),
 )
 async def ocr_image(
@@ -108,10 +140,11 @@ async def ocr_image(
     source_language: str | None = Form(None),
     context_preset: str = Form("General"),
     custom_context: str = Form(""),
+    include_translation: bool = Form(False),
     region: str | None = Form(None),
     manager: ModelManager = Depends(dep_model_manager),  # noqa: B008
 ) -> OCRResponse:
-    """Run two-stage image translation: TranslateGemma vision + context-aware translation."""
+    """Read text with TranslateGemma vision; translate only if explicitly requested."""
     t0 = time.monotonic()
 
     # ── 1. Validate file extension ─────────────────────────────────────────
@@ -150,6 +183,16 @@ async def ocr_image(
             pil_img.verify()
     except Exception as exc:
         logger.warning("Invalid or corrupted image uploaded: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Invalid or corrupted image: {exc}",
+        ) from exc
+
+    # ── 3a. Normalize EXIF orientation so the model always sees upright text ──
+    try:
+        image_bytes = _normalize_orientation(image_bytes)
+    except Exception as exc:  # noqa: BLE001 - decode failures are client data issues
+        logger.warning("Could not normalize image orientation: %s", exc)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Invalid or corrupted image: {exc}",
@@ -222,39 +265,47 @@ async def ocr_image(
 
     ocr_ms = (time.monotonic() - ocr_started) * 1000
 
-    # ── 5. Stage 2: Context-Aware Translation ──────────────────────────────
+    # ── 5. Optional Stage 2: Context-Aware Translation ─────────────────────
+    # Opt-in only: the mobile camera flow translates once on the Home screen
+    # (with the user's context), so translating here too would double the
+    # LLM work and let a Stage 2 failure discard a successful OCR result.
     resolved_target = (target_language or "").strip()
-    if not resolved_target:
-        # Auto-resolve target language based on detected source language
-        resolved_target = "en" if detected_lang.lower() == "vi" else "vi"
-    
-    # The source hint was required above; use its normalized ISO code so the
-    # translation prompt always receives a code the adapter understands.
-    resolved_source = detected_lang
-
     translated_text = ""
-    if extracted_text.strip():
-        try:
-            raw_res = await asyncio.get_event_loop().run_in_executor(
-                None,
-                lambda: translation.translate(
-                    text=extracted_text,
-                    source_language=resolved_source,
-                    target_language=resolved_target,
-                    context_preset=context_preset,
-                    custom_context=custom_context,
-                ),
-            )
-            translated_text = raw_res[0] if isinstance(raw_res, tuple) else raw_res
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Stage 2 translation failed: %s", exc)
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"Translation service unavailable: {exc}",
-            ) from exc
+    if include_translation:
+        if not resolved_target:
+            # Auto-resolve target language based on detected source language
+            resolved_target = "en" if detected_lang.lower() == "vi" else "vi"
 
-    # Determine backward-compatible vietnamese_text for mobile client
-    if detected_lang.lower() == "vi":
+        # The source hint was required above; use its normalized ISO code so
+        # the translation prompt always receives a code the adapter knows.
+        resolved_source = detected_lang
+
+        if extracted_text.strip():
+            try:
+                raw_res = await asyncio.get_event_loop().run_in_executor(
+                    None,
+                    lambda: translation.translate(
+                        text=extracted_text,
+                        source_language=resolved_source,
+                        target_language=resolved_target,
+                        context_preset=context_preset,
+                        custom_context=custom_context,
+                    ),
+                )
+                translated_text = raw_res[0] if isinstance(raw_res, tuple) else raw_res
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Stage 2 translation failed: %s", exc)
+                raise HTTPException(
+                    status_code=status.HTTP_502_BAD_GATEWAY,
+                    detail=f"Translation service unavailable: {exc}",
+                ) from exc
+
+    # Determine backward-compatible vietnamese_text for mobile client.
+    # OCR-only mode has no translation, so the source text is the only
+    # Vietnamese candidate it can honestly report.
+    if not include_translation:
+        vietnamese_text = extracted_text
+    elif detected_lang.lower() == "vi":
         vietnamese_text = extracted_text
     elif resolved_target.lower() == "vi":
         vietnamese_text = translated_text
