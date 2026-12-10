@@ -32,6 +32,13 @@ export interface ASRResponse {
   language_detected: string;
 }
 
+export interface OCRItem {
+  text: string;
+  box: number[][] | unknown[];
+  score?: number;
+  translated_text?: string;
+}
+
 export interface OCRResponse {
   vietnamese_text: string;
   extracted_text?: string;
@@ -39,6 +46,9 @@ export interface OCRResponse {
   target_language?: string;
   translated_text?: string;
   boxes?: unknown[];
+  items?: OCRItem[];
+  image_width?: number;
+  image_height?: number;
   elapsed_ms?: number;
 }
 
@@ -144,6 +154,7 @@ export async function transcribeAudio(
 export async function ocrImage(
   imageUri: string,
   targetLanguage?: string,
+  sourceLanguage?: string,
   contextPreset?: string,
   customContext?: string,
 ): Promise<OCRResponse> {
@@ -154,6 +165,7 @@ export async function ocrImage(
   appendFileToForm(form, 'image', imageUri, mimeType, fileName);
 
   if (targetLanguage) form.append('target_language', targetLanguage);
+  if (sourceLanguage) form.append('source_language', sourceLanguage);
   if (contextPreset) form.append('context_preset', contextPreset);
   if (customContext) form.append('custom_context', customContext);
 

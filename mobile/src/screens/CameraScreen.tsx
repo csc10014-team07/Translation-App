@@ -8,11 +8,14 @@ import {
   Linking,
   LayoutChangeEvent,
   StyleSheet,
+  ScrollView,
+  AccessibilityInfo,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImagePicker from 'expo-image-picker';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import type { CameraScreenProps } from '../navigation/types';
 import { useTheme } from '../theme/ThemeProvider';
@@ -26,12 +29,13 @@ import { strings } from '../constants/strings';
 import { useTranslationStore, isNetworkError } from '../store/translationStore';
 import { s, vs, ms, SCREEN_HEIGHT } from '../utils/scale';
 
-type CamState = 'ready' | 'processing' | 'error' | 'noPermission';
+type CamState = 'ready' | 'processing' | 'result' | 'error' | 'noPermission';
 
 /** Khoảng cách đáy khung ngắm theo từng trạng thái (dp). */
 const FRAME_BOTTOM: Record<CamState, number> = {
   ready: 165,
   processing: 130,
+  result: 220,
   error: 165,
   noPermission: 165,
 };
@@ -40,6 +44,7 @@ const FRAME_BOTTOM: Record<CamState, number> = {
 const FRAME_COLOR: Record<CamState, string> = {
   ready: cameraColors.frameWhite,
   processing: cameraColors.frameYellow,
+  result: cameraColors.frameWhite,
   error: cameraColors.frameRed,
   noPermission: cameraColors.frameWhite,
 };
@@ -58,12 +63,22 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   // Chiều cao thực tế của thanh/panel dưới (đo bằng onLayout) để khung ngắm
   // không chồng lên trên máy thấp hoặc khi chữ hệ thống phóng to.
   const [bottomOverlayHeight, setBottomOverlayHeight] = useState(0);
+  const [imageLayout, setImageLayout] = useState<{ w: number; h: number } | null>(null);
+  const [overlayMode, setOverlayMode] = useState<'translated' | 'original' | 'off'>('translated');
+  const [copiedHint, setCopiedHint] = useState(false);
 
-  const runOcrOnly = useTranslationStore((st) => st.runOcrOnly);
-  const requestAutoTranslate = useTranslationStore((st) => st.requestAutoTranslate);
+  const scanImage = useTranslationStore((st) => st.scanImage);
+
+  const setOcrImageSize = useCallback((w: number, h: number) => {
+    useTranslationStore.setState({ ocrImageSize: { width: w, height: h } });
+  }, []);
   // Ngôn ngữ NGUỒN hiện tại. OCR KHÔNG tự đổi nguồn theo kết quả nhận dạng
   // (detect_language của backend dễ nhầm) — chỉ giữ nguyên lựa chọn của người dùng.
   const inputLanguage = useTranslationStore((st) => st.inputLanguage);
+  const ocrItems = useTranslationStore((st) => st.ocrItems);
+  const ocrImageSize = useTranslationStore((st) => st.ocrImageSize);
+  const ocrTranslatedText = useTranslationStore((st) => st.translatedText);
+  const ocrExtractedText = useTranslationStore((st) => st.vietnameseText);
 
   const cameraRef = useRef<CameraView | null>(null);
   const capturingRef = useRef(false);
@@ -87,6 +102,21 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
   // Chưa xác định quyền (permission === null): coi như đang chờ, chưa hiện noPermission.
   const showNoPermission = permission !== null && !permission.granted;
   const isCameraState = !showNoPermission;
+
+  const handleCopyResult = useCallback(async () => {
+    const text = (ocrTranslatedText || ocrExtractedText || '').trim();
+    if (!text) return;
+    try {
+      await Clipboard.setStringAsync(text);
+      setCopiedHint(true);
+      AccessibilityInfo.announceForAccessibility?.('Đã sao chép bản dịch');
+      setTimeout(() => {
+        if (mountedRef.current) setCopiedHint(false);
+      }, 1200);
+    } catch {
+      // ignore
+    }
+  }, [ocrTranslatedText, ocrExtractedText]);
 
   const statusBarStyle = isCameraState ? 'light' : 'auto';
 
@@ -139,14 +169,26 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     }
   }, [inputLanguage, camState]);
 
-  // ── Nhận ảnh (chụp/thư viện) → chạy OCR ──
+  // ── Nhận ảnh (chụp/thư viện) → chạy OCR + dịch (kiểu Lens) ──
   const handleImagePicked = useCallback(
-    (uri: string) => {
+    (uri: string, width?: number, height?: number) => {
       const session = ocrSessionRef.current + 1;
       ocrSessionRef.current = session;
-      // Ghi nhớ ngôn ngữ nguồn của phiên này để bỏ kết quả nếu người dùng đổi.
       ocrLanguageRef.current = inputLanguage;
 
+      if (width && height) {
+        setOcrImageSize(width, height);
+      } else {
+        Image.getSize(
+          uri,
+          (w, h) => {
+            if (mountedRef.current && w > 0 && h > 0) setOcrImageSize(w, h);
+          },
+          () => {
+            // best effort only
+          },
+        );
+      }
       setCapturedUri(uri);
       setErrorMessage(strings.camera.failHint);
       setCamState('processing');
@@ -154,14 +196,13 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
 
       void (async () => {
         try {
-          const text = await runOcrOnly(uri);
+          const result = await scanImage(uri);
           if (!mountedRef.current || session !== ocrSessionRef.current) return;
-          if (text.length >= 1) {
-            requestAutoTranslate(text);
-            navigation.goBack();
+          const extracted = (result.extracted_text ?? result.vietnamese_text ?? '').trim();
+          if (extracted.length >= 1) {
+            setCamState('result');
             return;
           }
-          // Chữ rỗng → lỗi "không nhận dạng được".
           setErrorMessage(strings.camera.failHint);
           setCamState('error');
         } catch (e) {
@@ -173,16 +214,21 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
         }
       })();
     },
-    [runOcrOnly, requestAutoTranslate, navigation, turnOffTorch, inputLanguage],
+    [scanImage, turnOffTorch, inputLanguage, setOcrImageSize],
   );
 
   // ── Nút "Chụp lại": quay lại xem trước ──
   const handleRetake = useCallback(() => {
     ocrSessionRef.current += 1; // bỏ kết quả OCR đang chờ
     setCapturedUri(null);
+    setCopiedHint(false);
     setErrorMessage(strings.camera.failHint);
     setCamState('ready');
   }, []);
+
+  const handleDone = useCallback(() => {
+    navigation.goBack();
+  }, [navigation]);
 
   // ── Nút chụp ──
   const handleCapture = useCallback(async () => {
@@ -191,10 +237,11 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     capturingRef.current = true;
     try {
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.8,
+        quality: 0.85,
         skipProcessing: false,
       });
       if (photo?.uri) {
+        if (photo.width && photo.height) setOcrImageSize(photo.width, photo.height);
         handleImagePicked(photo.uri);
       }
     } catch {
@@ -202,18 +249,18 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     } finally {
       capturingRef.current = false;
     }
-  }, [handleImagePicked]);
+  }, [handleImagePicked, setOcrImageSize]);
 
   // ── Nút thư viện ──
   const handlePickFromLibrary = useCallback(async () => {
     try {
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        quality: 0.8,
+        quality: 0.9,
       });
       if (result.canceled) return;
-      const uri = result.assets[0]?.uri;
-      if (uri) handleImagePicked(uri);
+      const asset = result.assets[0];
+      if (asset?.uri) handleImagePicked(asset.uri, asset.width, asset.height);
     } catch {
       // Bỏ qua lỗi chọn ảnh.
     }
@@ -253,24 +300,103 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
     maxFrameBottom,
   );
 
+  // Tính layout box overlay theo resizeMode="contain"
+  const renderBoxesOverlay = () => {
+    if (overlayMode === 'off' || camState !== 'result' || !imageLayout || !ocrImageSize || ocrImageSize.width <= 0 || ocrImageSize.height <= 0) {
+      return null;
+    }
+    const cw = imageLayout.w;
+    const ch = imageLayout.h;
+    const iw = ocrImageSize.width;
+    const ih = ocrImageSize.height;
+    const scale = Math.min(cw / iw, ch / ih);
+    const dw = iw * scale;
+    const dh = ih * scale;
+    const ox = (cw - dw) / 2;
+    const oy = (ch - dh) / 2;
+
+    const toRect = (box: unknown) => {
+      const pts = Array.isArray(box) ? box : [];
+      const xs: number[] = [];
+      const ys: number[] = [];
+      for (const p of pts) {
+        if (Array.isArray(p) && p.length >= 2) {
+          const x = Number(p[0]);
+          const y = Number(p[1]);
+          if (Number.isFinite(x) && Number.isFinite(y)) { xs.push(x); ys.push(y); }
+        }
+      }
+      if (!xs.length || !ys.length) return null;
+      const x1 = Math.min(...xs), x2 = Math.max(...xs);
+      const y1 = Math.min(...ys), y2 = Math.max(...ys);
+      return {
+        left: ox + x1 * scale,
+        top: oy + y1 * scale,
+        width: Math.max(2, (x2 - x1) * scale),
+        height: Math.max(2, (y2 - y1) * scale),
+      };
+    };
+
+    return (
+      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+        {ocrItems.map((it: any, idx: number) => {
+          const rect = toRect(it?.box);
+          if (!rect) return null;
+          const label = String(
+            overlayMode === 'original'
+              ? (it?.text || '')
+              : (it?.translated_text || it?.text || '')
+          ).trim();
+          const fontSize = Math.max(9, Math.min(14, rect.height * 0.55));
+          return (
+            <View
+              key={`${idx}-${Math.round(rect.left)}-${Math.round(rect.top)}`}
+              style={[styles.ocrBox, rect]}
+            >
+              {!!label && rect.width > 24 && rect.height > 12 && (
+                <ThemedText
+                  numberOfLines={Math.max(1, Math.floor(rect.height / Math.max(10, fontSize + 2)))}
+                  style={[styles.ocrBoxText, { fontSize, lineHeight: fontSize + 2 }]}
+                >
+                  {label}
+                </ThemedText>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    );
+  };
+
   return (
     <View style={styles.root}>
       <StatusBar style={statusBarStyle} />
 
       {isCameraState ? (
-        /* ═══════════ TRẠNG THÁI CAMERA (ready / processing / error) ═══════════ */
+        /* ═══════════ TRẠNG THÁI CAMERA (ready / processing / result / error) ═══════════ */
         <>
-          {/* Nền xem trước: ảnh đã chụp (processing/error) hoặc camera (ready) */}
+          {/* Nền xem trước: ảnh đã chụp (processing/result/error) hoặc camera (ready) */}
           <View style={[StyleSheet.absoluteFill, { backgroundColor: cameraColors.background }]}>
             {capturedUri !== null ? (
               <>
-                <Image
-                  source={{ uri: capturedUri }}
+                <View
                   style={StyleSheet.absoluteFill}
-                  resizeMode="cover"
-                />
-                {/* Lớp phủ đen mờ 40% */}
-                <View style={[StyleSheet.absoluteFill, styles.dimOverlay]} />
+                  onLayout={(e) => {
+                    const { width, height } = e.nativeEvent.layout;
+                    setImageLayout({ w: width, h: height });
+                  }}
+                >
+                  <Image
+                    source={{ uri: capturedUri }}
+                    style={StyleSheet.absoluteFill}
+                    resizeMode={camState === 'result' ? 'contain' : 'cover'}
+                  />
+                  {renderBoxesOverlay()}
+                </View>
+                {/* Lớp phủ đen mờ nhẹ khi đang xử lý/lỗi (không che khi hiển thị kết quả) */}
+                {camState !== 'result' && (
+                  <View style={[StyleSheet.absoluteFill, styles.dimOverlay]} />
+                )}
               </>
             ) : (
               <CameraView
@@ -282,13 +408,15 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
             )}
           </View>
 
-          {/* Khung ngắm — bám theo thanh/panel dưới đo được để không chồng lên */}
-          <CornerFrame
-            color={FRAME_COLOR[camState]}
-            top={93}
-            topExtra={insets.top}
-            bottomOverride={frameBottom}
-          />
+          {/* Khung ngắm — chỉ hiện khi chưa có kết quả */}
+          {camState !== 'result' && (
+            <CornerFrame
+              color={FRAME_COLOR[camState]}
+              top={93}
+              topExtra={insets.top}
+              bottomOverride={frameBottom}
+            />
+          )}
 
           {/* Nút đóng — góc trên-trái */}
           <View style={[styles.closeButtonWrap, { top: insets.top + vs(12) }]}>
@@ -383,6 +511,89 @@ export default function CameraScreen({ navigation }: CameraScreenProps) {
               >
                 {strings.camera.recognizingHint}
               </ThemedText>
+            </View>
+          )}
+
+          {camState === 'result' && (
+            <View
+              onLayout={handleBottomOverlayLayout}
+              style={[
+                styles.resultPanel,
+                {
+                  paddingBottom: s(16) + insets.bottom,
+                  backgroundColor: cameraColors.bottomBar,
+                },
+              ]}
+            >
+              <View style={styles.resultHeaderRow}>
+                <ThemedText style={[styles.resultTitle, { color: cameraColors.text }]}>
+                  Bản dịch từ ảnh
+                </ThemedText>
+                <View style={styles.resultHeaderRight}>
+                  <Pressable
+                    onPress={() =>
+                      setOverlayMode((m) =>
+                        m === 'translated' ? 'original' : m === 'original' ? 'off' : 'translated'
+                      )
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel="Đổi chế độ overlay"
+                    style={styles.toggleBoxesBtn}
+                  >
+                    <ThemedText style={[styles.toggleBoxesText, { color: cameraColors.hintText }]}>
+                      {overlayMode === 'translated' ? 'Overlay: Dịch' : overlayMode === 'original' ? 'Overlay: Gốc' : 'Overlay: Tắt'}
+                    </ThemedText>
+                  </Pressable>
+                  <ThemedText style={[styles.resultCount, { color: cameraColors.hintText }]}>
+                    {ocrItems.length > 0 ? `${ocrItems.length} vùng chữ` : 'Đã nhận dạng'}
+                  </ThemedText>
+                </View>
+              </View>
+
+              <ScrollView style={styles.resultScroll} contentContainerStyle={{ paddingBottom: vs(8) }}>
+                {!!ocrExtractedText && (
+                  <View style={styles.resultBlock}>
+                    <ThemedText style={[styles.resultLabel, { color: cameraColors.descText }]}>
+                      Văn bản gốc
+                    </ThemedText>
+                    <ThemedText style={[styles.resultBody, { color: cameraColors.text }]}>
+                      {ocrExtractedText}
+                    </ThemedText>
+                  </View>
+                )}
+                {!!ocrTranslatedText && (
+                  <View style={styles.resultBlock}>
+                    <ThemedText style={[styles.resultLabel, { color: cameraColors.hintText }]}>
+                      Bản dịch
+                    </ThemedText>
+                    <ThemedText style={[styles.resultBody, { color: cameraColors.text }]}>
+                      {ocrTranslatedText}
+                    </ThemedText>
+                  </View>
+                )}
+              </ScrollView>
+
+              <View style={styles.resultActions}>
+                <View style={{ flex: 1, marginRight: s(8) }}>
+                  <OutlineButton
+                    label={strings.camera.retake}
+                    iconLeft="refresh"
+                    tone="dark"
+                    onPress={handleRetake}
+                  />
+                </View>
+                <View style={{ flex: 1, marginRight: s(8) }}>
+                  <OutlineButton
+                    label={copiedHint ? "Đã chép" : "Sao chép"}
+                    iconLeft="copy-outline"
+                    tone="dark"
+                    onPress={handleCopyResult}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <PrimaryButton label="Xong" onPress={handleDone} />
+                </View>
+              </View>
             </View>
           )}
 
@@ -629,5 +840,82 @@ const styles = StyleSheet.create({
   // ── Lớp phủ đen mờ trên ảnh đã chụp (40%) ──
   dimOverlay: {
     backgroundColor: cameraColors.imageOverlay,
+  },
+
+  // ── Result panel (Lens-like) ──
+  resultPanel: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: s(16),
+    paddingTop: s(14),
+    borderTopLeftRadius: s(16),
+    borderTopRightRadius: s(16),
+    maxHeight: '52%',
+  },
+  resultHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: vs(8),
+  },
+  resultTitle: {
+    fontSize: ms(16),
+    fontWeight: '700',
+  },
+  resultCount: {
+    fontSize: ms(12),
+    fontWeight: '500',
+  },
+  resultHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  toggleBoxesBtn: {
+    marginRight: s(10),
+    paddingVertical: vs(4),
+    paddingHorizontal: s(8),
+  },
+  toggleBoxesText: {
+    fontSize: ms(12),
+    fontWeight: '600',
+    textDecorationLine: 'underline',
+  },
+  resultScroll: {
+    maxHeight: vs(170),
+  },
+  resultBlock: {
+    marginBottom: vs(10),
+  },
+  resultLabel: {
+    fontSize: ms(12),
+    fontWeight: '600',
+    marginBottom: vs(4),
+  },
+  resultBody: {
+    fontSize: ms(14),
+    lineHeight: ms(20),
+    fontWeight: '400',
+  },
+  resultActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: vs(6),
+  },
+  ocrBox: {
+    position: 'absolute',
+    borderWidth: 1,
+    borderColor: '#22C55E',
+    backgroundColor: 'rgba(236, 253, 245, 0.92)',
+    borderRadius: 2,
+    overflow: 'hidden',
+    justifyContent: 'center',
+  },
+  ocrBoxText: {
+    color: '#052e16',
+    paddingHorizontal: 2,
+    paddingVertical: 1,
+    fontWeight: '700',
   },
 });
