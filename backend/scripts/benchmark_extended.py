@@ -28,18 +28,17 @@ if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
 from benchmarks.dataset_loader import DEFAULT_CACHE_DIR, get_flores_dataset  # noqa: E402
-from benchmarks.metrics import (  # noqa: E402
-    calculate_cer,
-    calculate_corpus_bleu,
-    calculate_sentence_bleu,
-    calculate_sentence_chrf,
-    calculate_wer,
-)
+from benchmarks.ocr_metrics import OUTCOME_OK, build_ocr_report  # noqa: E402
 
 REPORT_DIR = ROOT_DIR / "backend" / "benchmarks" / "reports" / "own_app_extended"
 CACHE_DIR = DEFAULT_CACHE_DIR
 IMAGE_DIR = CACHE_DIR / "ocr_benchmark_images"
-LATIN_FONT = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+LATIN_FONT_CANDIDATES = (
+    Path("C:/Windows/Fonts/arial.ttf"),
+    Path("C:/Windows/Fonts/segoeui.ttf"),
+    Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+    Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
+)
 CJK_FONT = CACHE_DIR / "fonts" / "NotoSansCJKsc-Regular.otf"
 CJK_FONT_URL = (
     "https://raw.githubusercontent.com/notofonts/noto-cjk/main/"
@@ -259,6 +258,24 @@ def _rate(numerator: int, denominator: int) -> float:
     return round(numerator / denominator * 100.0, 2) if denominator else 0.0
 
 
+def _format_percent(value: float | None) -> str:
+    return f"{value}%" if value is not None else "N/A"
+
+
+def _format_number(value: float | None) -> str:
+    return f"{value}" if value is not None else "N/A"
+
+
+def _format_latency(summary: dict[str, Any], key: str) -> str:
+    value = summary.get(key)
+    return f"{value} ms" if value is not None else "N/A"
+
+
+def _resolve_latin_font() -> Path | None:
+    """Pick a Latin font that exists on Linux, Windows, or macOS."""
+    return next((path for path in LATIN_FONT_CANDIDATES if path.exists()), None)
+
+
 def _ensure_cjk_font() -> Path | None:
     if CJK_FONT.exists():
         return CJK_FONT
@@ -312,7 +329,7 @@ def _render_case(
     max_width: int = 760,
     padding: int = 36,
     blur: float = 0.0,
-) -> list[list[float]]:
+) -> None:
     font = ImageFont.truetype(str(font_path), font_size)
     probe = Image.new("RGB", (10, 10))
     probe_draw = ImageDraw.Draw(probe)
@@ -326,24 +343,14 @@ def _render_case(
     image = Image.new("RGB", (width, height), background)
     draw = ImageDraw.Draw(image)
     y = padding
-    ground_truth: list[list[float]] = []
-    for line, box, line_height in zip(lines, line_boxes, line_heights, strict=True):
+    for line, line_height in zip(lines, line_heights, strict=True):
         x = padding
         draw.text((x, y), line, font=font, fill=text_color)
-        ground_truth.append(
-            [
-                float(x + box[0]),
-                float(y + box[1]),
-                float(x + box[2]),
-                float(y + box[3]),
-            ]
-        )
         y += line_height + line_gap
 
     if blur > 0:
         image = image.filter(ImageFilter.GaussianBlur(radius=blur))
     image.save(output_path)
-    return ground_truth
 
 
 def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any]]:
@@ -352,15 +359,16 @@ def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any
     backgrounds = [(255, 255, 255), (245, 247, 250), (238, 246, 255), (252, 248, 238)]
     text_colors = [(20, 20, 20), (30, 40, 60), (45, 30, 30)]
     cjk_font = _ensure_cjk_font()
+    latin_font = _resolve_latin_font()
 
     for language, texts in OCR_TEXTS.items():
-        font_path = cjk_font if language in {"zh", "ja"} else LATIN_FONT
+        font_path = cjk_font if language in {"zh", "ja"} else latin_font
         if font_path is None or not font_path.exists():
             continue
         for index, text in enumerate(texts[:per_language]):
             font_size = 24 + (index % 4) * 4
             image_path = IMAGE_DIR / f"{language}_{index:03d}.png"
-            boxes = _render_case(
+            _render_case(
                 text=text,
                 output_path=image_path,
                 font_path=font_path,
@@ -375,20 +383,20 @@ def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any
                     "language": language,
                     "text": text,
                     "image_path": str(image_path),
-                    "ground_truth_boxes": boxes,
                     "translation_reference": None,
                 }
             )
 
     pairs, metadata = get_flores_dataset(limit=flores_count, cache_dir=CACHE_DIR)
+    if latin_font is None:
+        return [{"cases": cases, "flores_metadata": metadata}]
+
     for index, pair in enumerate(pairs):
-        if cjk_font is None and not LATIN_FONT.exists():
-            break
         image_path = IMAGE_DIR / f"en_translation_{index:03d}.png"
-        boxes = _render_case(
+        _render_case(
             text=pair["source"],
             output_path=image_path,
-            font_path=LATIN_FONT,
+            font_path=latin_font,
             font_size=24,
             background=backgrounds[index % len(backgrounds)],
             text_color=text_colors[index % len(text_colors)],
@@ -401,7 +409,6 @@ def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any
                 "language": "en",
                 "text": pair["source"],
                 "image_path": str(image_path),
-                "ground_truth_boxes": boxes,
                 "translation_reference": pair["reference"],
             }
         )
@@ -409,58 +416,10 @@ def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any
     return [{"cases": cases, "flores_metadata": metadata}]
 
 
-def _polygon_to_bbox(points: Any) -> list[float] | None:
-    try:
-        array = np.asarray(points, dtype=float)
-        if array.ndim != 2 or array.shape[0] < 2 or array.shape[1] < 2:
-            return None
-        xs = array[:, 0]
-        ys = array[:, 1]
-        return [float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())]
-    except Exception:
-        return None
-
-
-def _bbox_iou(left: list[float], right: list[float]) -> float:
-    x1 = max(left[0], right[0])
-    y1 = max(left[1], right[1])
-    x2 = min(left[2], right[2])
-    y2 = min(left[3], right[3])
-    intersection = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-    left_area = max(0.0, left[2] - left[0]) * max(0.0, left[3] - left[1])
-    right_area = max(0.0, right[2] - right[0]) * max(0.0, right[3] - right[1])
-    union = left_area + right_area - intersection
-    return intersection / union if union > 0 else 0.0
-
-
-def _match_boxes(predicted: list[list[float]], expected: list[list[float]], threshold: float) -> tuple[int, int, int]:
-    candidates = []
-    for pred_index, pred_box in enumerate(predicted):
-        for gt_index, gt_box in enumerate(expected):
-            iou = _bbox_iou(pred_box, gt_box)
-            if iou >= threshold:
-                candidates.append((iou, pred_index, gt_index))
-    candidates.sort(reverse=True)
-    used_pred: set[int] = set()
-    used_gt: set[int] = set()
-    for _, pred_index, gt_index in candidates:
-        if pred_index in used_pred or gt_index in used_gt:
-            continue
-        used_pred.add(pred_index)
-        used_gt.add(gt_index)
-    return len(used_pred), len(predicted), len(expected)
-
-
-def _normalize_cjk(text: str) -> str:
-    return "".join(text.split())
-
-
 async def run_ocr(base_url: str, per_language: int, flores_count: int) -> dict[str, Any]:
     built = _build_ocr_cases(per_language, flores_count)[0]
     cases = built["cases"]
     records: list[dict[str, Any]] = []
-    translations_reference: list[str] = []
-    translations_hypothesis: list[str] = []
 
     async with httpx.AsyncClient(timeout=180.0) as client:
         for index, case in enumerate(cases, 1):
@@ -489,108 +448,37 @@ async def run_ocr(base_url: str, per_language: int, flores_count: int) -> dict[s
                     error = response.text[:300]
             except Exception as exc:
                 error = str(exc)
-            elapsed_ms = (time.perf_counter() - started) * 1000.0
-
-            predicted_boxes = []
-            for raw_box in payload.get("boxes", []) or []:
-                box = _polygon_to_bbox(raw_box)
-                if box is not None and box[2] - box[0] > 2 and box[3] - box[1] > 2:
-                    predicted_boxes.append(box)
-            matched, predicted_count, gt_count = _match_boxes(
-                predicted_boxes,
-                case["ground_truth_boxes"],
-                0.5,
-            )
-            extracted = str(payload.get("extracted_text") or "")
-            expected = _normalize_cjk(case["text"]) if case["language"] in {"zh", "ja"} else case["text"]
-            hypothesis = _normalize_cjk(extracted) if case["language"] in {"zh", "ja"} else extracted
-            translated = str(payload.get("translated_text") or "")
-            detected = str(payload.get("detected_language") or "")
+            client_latency_ms = (time.perf_counter() - started) * 1000.0
+            server_latency_ms = payload.get("elapsed_ms")
             record = {
                 "id": case["id"],
                 "language": case["language"],
                 "status": status,
-                "elapsed_ms": round(elapsed_ms, 2),
-                "detected_language": detected,
-                "language_correct": detected == case["language"],
-                "expected_text": case["text"],
-                "extracted_text": extracted,
-                "translated_text": translated,
-                "cer": round(calculate_cer(expected, hypothesis) * 100.0, 2) if hypothesis else 100.0,
-                "wer": round(calculate_wer(expected, hypothesis) * 100.0, 2)
-                if case["language"] in {"en", "vi"} and hypothesis
-                else None,
-                "predicted_boxes": predicted_count,
-                "ground_truth_boxes": gt_count,
-                "matched_boxes": matched,
+                "reference_text": case["text"],
+                "extracted_text": str(payload.get("extracted_text") or ""),
+                "translated_text": str(payload.get("translated_text") or ""),
+                "translation_reference": case["translation_reference"],
+                "latency_ms": round(
+                    float(server_latency_ms)
+                    if server_latency_ms is not None
+                    else client_latency_ms,
+                    2,
+                ),
+                "client_latency_ms": round(client_latency_ms, 2),
             }
             if error:
                 record["error"] = error
-            if case["translation_reference"]:
-                translations_reference.append(case["translation_reference"])
-                translations_hypothesis.append(translated)
-                record["translation_reference"] = case["translation_reference"]
-                record["sentence_bleu"] = round(
-                    calculate_sentence_bleu(case["translation_reference"], translated), 2
-                )
-                record["sentence_chrf"] = round(
-                    calculate_sentence_chrf(case["translation_reference"], translated), 2
-                )
             records.append(record)
-            print(f"  OCR {index}/{len(cases)} {case['id']} status={status} {elapsed_ms:.0f}ms", flush=True)
+            print(
+                f"  OCR {index}/{len(cases)} {case['id']} "
+                f"status={status} {client_latency_ms:.0f}ms",
+                flush=True,
+            )
 
-    successful = [record for record in records if record["status"] == 200]
-    predicted_total = sum(record["predicted_boxes"] for record in successful)
-    gt_total = sum(record["ground_truth_boxes"] for record in successful)
-    matched_total = sum(record["matched_boxes"] for record in successful)
-    precision = matched_total / predicted_total if predicted_total else 0.0
-    recall = matched_total / gt_total if gt_total else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    translation_bleu = calculate_corpus_bleu(translations_reference, translations_hypothesis)
-    sentence_bleu = [
-        calculate_sentence_bleu(reference, hypothesis)
-        for reference, hypothesis in zip(translations_reference, translations_hypothesis, strict=True)
-    ]
-    sentence_chrf = [
-        calculate_sentence_chrf(reference, hypothesis)
-        for reference, hypothesis in zip(translations_reference, translations_hypothesis, strict=True)
-    ]
-
-    return {
-        "status": "success" if successful else "failed",
-        "cases": len(records),
-        "successful_cases": len(successful),
-        "latency_ms": _summary([record["elapsed_ms"] for record in successful]),
-        "detection": {
-            "precision_percent": round(precision * 100.0, 2),
-            "recall_percent": round(recall * 100.0, 2),
-            "f1_percent": round(f1 * 100.0, 2),
-            "iou_threshold": 0.5,
-            "matched_boxes": matched_total,
-            "predicted_boxes": predicted_total,
-            "ground_truth_boxes": gt_total,
-        },
-        "recognition": {
-            "cer_percent": _summary([record["cer"] for record in successful]),
-            "wer_percent": _summary(
-                [record["wer"] for record in successful if record["wer"] is not None]
-            ),
-        },
-        "language_detection": {
-            "accuracy_percent": _rate(
-                sum(1 for record in successful if record["language_correct"]),
-                len(successful),
-            ),
-        },
-        "translation": {
-            "cases": len(translations_reference),
-            "corpus_bleu": round(translation_bleu, 2),
-            "sentence_bleu": round(statistics.fmean(sentence_bleu), 2) if sentence_bleu else None,
-            "chr_f_plus_plus": round(statistics.fmean(sentence_chrf), 2) if sentence_chrf else None,
-        },
-        "flores_metadata": built["flores_metadata"],
-        "items": records,
-    }
+    report = build_ocr_report(records)
+    report["status"] = "success" if report["successful"] else "failed"
+    report["flores_metadata"] = built["flores_metadata"]
+    return report
 
 
 def _load_reference_audio() -> tuple[np.ndarray, int, np.ndarray, int]:
@@ -1148,27 +1036,59 @@ def _write_report(results: dict[str, Any], json_path: Path, markdown_path: Path)
 
     ocr = modules.get("ocr")
     if ocr:
+        recognition = ocr["recognition"]
+        translation = ocr["translation"]
+        server = ocr["latency"]["server_ms"]
+        client = ocr["latency"]["client_ms"]
+        failures = {
+            bucket: data["count"]
+            for bucket, data in ocr["outcomes"]["buckets"].items()
+            if bucket != OUTCOME_OK and data["count"]
+        }
         lines.extend(
             [
-                "## OCR",
+                "## OCR (photo capture)",
                 "",
                 "| Metric | Result |",
                 "| :--- | ---: |",
-                f"| Cases | {ocr['cases']} |",
-                f"| Successful | {ocr['successful_cases']} |",
-                f"| Detection precision | {ocr['detection']['precision_percent']}% |",
-                f"| Detection recall | {ocr['detection']['recall_percent']}% |",
-                f"| Detection F1 @ IoU 0.5 | {ocr['detection']['f1_percent']}% |",
-                f"| Recognition CER | {ocr['recognition']['cer_percent']['mean']}% |",
-                f"| Recognition WER (en/vi) | {ocr['recognition']['wer_percent']['mean']}% |",
-                f"| Language detection accuracy | {ocr['language_detection']['accuracy_percent']}% |",
-                f"| Translation corpus BLEU | {ocr['translation']['corpus_bleu']} |",
-                f"| Translation chrF++ | {ocr['translation']['chr_f_plus_plus']} |",
-                f"| Latency p50 | {ocr['latency_ms']['p50']} ms |",
-                f"| Latency p95 | {ocr['latency_ms']['p95']} ms |",
+                f"| Requests | {ocr['requests']} |",
+                f"| Successful | {ocr['successful']} |",
+                f"| Success rate | {_format_percent(ocr['success_rate_percent'])} |",
+                f"| Recognition CER (mean) | {_format_percent(recognition['mean_cer_percent'])} |",
+                f"| Recognition CER (corpus) | {_format_percent(recognition['corpus_cer_percent'])} |",
+                f"| Recognition WER (mean, en/vi) | {_format_percent(recognition['mean_wer_percent'])} |",
+                f"| Character accuracy | {_format_percent(recognition['mean_character_accuracy_percent'])} |",
+                f"| Exact match | {_format_percent(recognition['exact_match_percent'])} |",
+                f"| Empty output | {_format_percent(recognition['empty_hypothesis_percent'])} |",
+                f"| Translation corpus BLEU | {_format_number(translation['corpus_bleu'])} |",
+                f"| Translation chrF++ | {_format_number(translation['mean_chrf_plus_plus'])} |",
+                f"| Server latency p50 / p95 | {_format_latency(server, 'p50_ms')} / "
+                f"{_format_latency(server, 'p95_ms')} |",
+                f"| Round-trip latency p50 / p95 | {_format_latency(client, 'p50_ms')} / "
+                f"{_format_latency(client, 'p95_ms')} |",
                 "",
             ]
         )
+        if recognition["by_language"]:
+            lines.extend(
+                [
+                    "### OCR by language",
+                    "",
+                    "| Language | Samples | CER mean | WER mean | Exact match |",
+                    "| :--- | ---: | ---: | ---: | ---: |",
+                ]
+            )
+            for language, block in recognition["by_language"].items():
+                lines.append(
+                    f"| {language} | {block['samples']} | "
+                    f"{_format_percent(block['mean_cer_percent'])} | "
+                    f"{_format_percent(block['mean_wer_percent'])} | "
+                    f"{_format_percent(block['exact_match_percent'])} |"
+                )
+            lines.append("")
+        if failures:
+            formatted = ", ".join(f"`{bucket}`={count}" for bucket, count in failures.items())
+            lines.extend([f"Failure buckets: {formatted}", ""])
 
     clone = modules.get("clone")
     if clone:
@@ -1250,7 +1170,9 @@ def _write_report(results: dict[str, Any], json_path: Path, markdown_path: Path)
             "## Notes",
             "",
             "- OCR uses synthetic rendered images and requires the TranslateGemma mmproj vision encoder.",
-            "- Vision OCR is evaluated from extracted text; it does not emit OCR bounding boxes.",
+            "- Vision OCR returns text only, so detection boxes are not measured; recognition is scored on the extracted text.",
+            "- OCR recognition uses the shared evaluation normalizer (NFC, lowercase, punctuation folded); exact match keeps punctuation. WER is not reported for CJK text.",
+            "- `detected_language` is the normalized `source_language` the client sent, not a model prediction, so it is not scored as language detection.",
             "- Streaming audio is peak-normalized for the benchmark because raw FLEURS clips are far below the app's VAD threshold.",
             "- Clone latency/RTF use p50/p95 to avoid a first-request model-load outlier; the cold-start call is retained in the JSON items.",
             "- Security success is heuristic (canary, leak markers, and answer markers), not a formal red-team assessment.",
