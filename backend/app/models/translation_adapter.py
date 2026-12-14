@@ -134,10 +134,38 @@ def _looks_like_assistant_answer(text: str) -> bool:
 
 
 def _neutralize_turn_tokens(value: str) -> str:
-    """Prevent user text from creating extra Gemma chat turns."""
-    return value.replace("<start_of_turn>", "< start_of_turn >").replace(
-        "<end_of_turn>", "< end_of_turn >"
+    """Prevent user text from creating extra Gemma chat turns or image turns."""
+    return (
+        value.replace("<start_of_turn>", "< start_of_turn >")
+        .replace("<end_of_turn>", "< end_of_turn >")
+        .replace("<start_of_image>", "< start_of_image >")
+        .replace("<end_of_image>", "< end_of_image >")
     )
+
+
+_VISION_SPECIAL_TOKENS = (
+    "<start_of_image>",
+    "<end_of_image>",
+    "<start_of_turn>",
+    "<end_of_turn>",
+    "<image_placeholder>",
+    "<__media__>",
+)
+
+
+def _strip_vision_special_tokens(value: str) -> str:
+    """Remove Gemma vision/template markers the model sometimes echoes back.
+
+    The image chat template ends its prompt with ``<start_of_image>``; when the
+    vision turn fails to read the photo the model can emit that marker (and
+    friends) as its whole output. Returning it verbatim would send a fake
+    "OCR result" into the translation stage, so strip the markers here and let
+    a marker-only read come back as empty text.
+    """
+    cleaned = value
+    for token in _VISION_SPECIAL_TOKENS:
+        cleaned = cleaned.replace(token, " ")
+    return cleaned.strip()
 
 
 def _neutralize_delimiters(value: str) -> str:
@@ -656,8 +684,10 @@ class TranslationAdapter:
         Returns an empty string when the image contains no readable text.
         TranslateGemma only renders two kinds of user turns: text translation and
         image-plus-translation. The image turn is therefore sent with the same
-        source and target language; translating a language into itself makes the
-        model echo the text it sees, which is what the OCR stage needs.
+        source and target language — the caller's selected language (the OCR
+        route restricts it to ``vi``/``en``). The returned text is in that
+        language: echoed as-is when the photo already uses it, and translated
+        into it by the vision turn when the photo uses another language.
         """
         self.load()
         if self._llm is None:
@@ -699,9 +729,12 @@ class TranslationAdapter:
                 # does not stay resident on the GPU while the app sits idle.
                 self._release_vision_encoder_locked()
 
-        text = (output["choices"][0]["message"]["content"] or "").strip()
+        text = _strip_vision_special_tokens(
+            output["choices"][0]["message"]["content"] or ""
+        )
         # A blank photo is a successful read with nothing in it, not a failure:
         # the route returns 200 with an empty ``extracted_text`` in that case.
+        # A marker-only echo (e.g. "<start_of_image>") cleans up to "" here too.
         return text
 
     def _retry_after_guard_locked(

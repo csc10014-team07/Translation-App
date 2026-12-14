@@ -222,7 +222,12 @@ export const useTranslationStore = create<TranslationState>((set, get) => ({
       inputLanguage || undefined,
       region,
     );
-    return (result.extracted_text ?? '').trim();
+    // Backend đã lọc các marker vision, nhưng phòng thủ thêm lớp nữa: model
+    // đôi khi nhả "<start_of_image>" thay vì chữ — marker-only phải thành rỗng
+    // để CameraScreen báo chụp lại, không đưa rác vào bước dịch.
+    return (result.extracted_text ?? '')
+      .replace(/<(start_of_image|end_of_image|start_of_turn|end_of_turn|image_placeholder|__media__)>/g, ' ')
+      .trim();
   },
 
   translate: async () => {

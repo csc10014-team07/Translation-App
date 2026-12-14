@@ -23,6 +23,12 @@ router = APIRouter(prefix="/ocr", tags=["OCR"])
 _SUPPORTED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".webp"}
 _MAX_IMAGE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
 
+# Photo OCR is restricted to Vietnamese/English as the selected language: the
+# vision turn targets it, so the returned text is read out in that language
+# (translated into it when the photo itself uses another language). The
+# mobile catalog mirrors this via ``supportsOcr``.
+_OCR_OUTPUT_LANGUAGES = {"vi", "en"}
+
 
 def _language_hint(value: str) -> str:
     """Normalize "Japanese" / "ja-JP" / "ja" to a short language code."""
@@ -123,7 +129,10 @@ def _normalize_orientation(image_bytes: bytes) -> bytes:
     description=(
         "Upload an image file (PNG, JPEG, WebP, BMP, TIFF) to read its text with "
         "TranslateGemma's vision encoder. *source_language* is required because "
-        "the encoder cannot infer it. By default this endpoint is OCR-only and "
+        "the encoder cannot infer it, and only 'vi'/'en' are accepted: the "
+        "vision turn targets that language, so *extracted_text* comes back in "
+        "it (translated into it when the photo uses another language). "
+        "By default this endpoint is OCR-only and "
         "returns *extracted_text* without translating — clients that already "
         "have a translation step (e.g. the mobile app's Home screen, which "
         "applies the user's context) should use this mode so the text is not "
@@ -227,6 +236,16 @@ async def ocr_image(
         )
 
     detected_lang = _language_hint(source_hint)
+    if detected_lang not in _OCR_OUTPUT_LANGUAGES:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=(
+                f"Unsupported source_language '{source_hint}' for photo OCR: "
+                "only 'vi' (Vietnamese) and 'en' (English) are supported. "
+                "The returned text is read out in that language, translated "
+                "into it when the photo uses another language."
+            ),
+        )
     extracted_text = ""
 
     try:
@@ -252,8 +271,10 @@ async def ocr_image(
         )
 
     try:
+        # Pass the normalized code (e.g. "vi-VN" -> "vi"), not the raw hint:
+        # the vision turn targets this language for its output.
         extracted_text = await loop.run_in_executor(
-            None, translation.extract_text_from_image, image_bytes, source_hint
+            None, translation.extract_text_from_image, image_bytes, detected_lang
         )
     except Exception as exc:  # noqa: BLE001 - any vision failure is reported as 503
         logger.exception("TranslateGemma vision OCR failed")

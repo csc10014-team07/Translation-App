@@ -71,7 +71,7 @@ def test_region_crops_the_image_before_vision(client_and_manager):
         "/api/ocr",
         files={"image": ("photo.png", _png_bytes(), "image/png")},
         data={
-            "source_language": "ja",
+            "source_language": "en",
             "target_language": "vi",
             "region": "0.25,0.25,0.75,0.75",
             "include_translation": "true",
@@ -89,7 +89,7 @@ def test_full_region_keeps_the_original_size(client_and_manager):
     response = client.post(
         "/api/ocr",
         files={"image": ("photo.png", _png_bytes(), "image/png")},
-        data={"source_language": "ja", "target_language": "vi", "region": "0,0,1,1"},
+        data={"source_language": "en", "target_language": "vi", "region": "0,0,1,1"},
     )
 
     assert response.status_code == 200, response.text
@@ -102,7 +102,7 @@ def test_without_region_the_image_is_untouched(client_and_manager):
     response = client.post(
         "/api/ocr",
         files={"image": ("photo.png", _png_bytes(), "image/png")},
-        data={"source_language": "ja", "target_language": "vi"},
+        data={"source_language": "en", "target_language": "vi"},
     )
 
     assert response.status_code == 200, response.text
@@ -116,7 +116,7 @@ def test_whole_image_is_rotated_to_exif_orientation_before_vision(client_and_man
     response = client.post(
         "/api/ocr",
         files={"image": ("photo.jpg", _jpeg_bytes_with_exif_rotation(), "image/jpeg")},
-        data={"source_language": "ja"},
+        data={"source_language": "en"},
     )
 
     assert response.status_code == 200, response.text
@@ -130,7 +130,7 @@ def test_region_crop_uses_upright_dimensions_after_exif_rotation(client_and_mana
     response = client.post(
         "/api/ocr",
         files={"image": ("photo.jpg", _jpeg_bytes_with_exif_rotation(), "image/jpeg")},
-        data={"source_language": "ja", "region": "0,0,0.5,1.0"},
+        data={"source_language": "en", "region": "0,0,0.5,1.0"},
     )
 
     assert response.status_code == 200, response.text
@@ -153,7 +153,7 @@ def test_invalid_region_returns_422(client_and_manager, region):
     response = client.post(
         "/api/ocr",
         files={"image": ("photo.png", _png_bytes(), "image/png")},
-        data={"source_language": "ja", "target_language": "vi", "region": region},
+        data={"source_language": "en", "target_language": "vi", "region": region},
     )
 
     assert response.status_code == 422, response.text

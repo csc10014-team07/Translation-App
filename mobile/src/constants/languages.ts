@@ -62,7 +62,7 @@ export interface Language {
   canBeTarget: boolean;
   /** Có nhập bằng GIỌNG NÓI được không (ASR chỉ hỗ trợ tiếng Việt). */
   supportsVoiceInput: boolean;
-  /** Có QUÉT CHỮ được không (OCR chỉ nhận diện chắc vi/en/ja/zh). */
+  /** Có QUÉT CHỮ được không (OCR chỉ hỗ trợ vi/en; ảnh tiếng khác vẫn đọc ra vi/en). */
   supportsOcr: boolean;
   /** Có ĐỌC TO được không (Edge-TTS). */
   supportsTts: boolean;
@@ -101,7 +101,7 @@ export const LANGUAGE_CATALOG = [
     canBeSource: true,
     canBeTarget: true,
     supportsVoiceInput: false,
-    supportsOcr: true,
+    supportsOcr: false,
     supportsTts: true,
     supportsVoiceCloning: false,
   },
@@ -112,7 +112,7 @@ export const LANGUAGE_CATALOG = [
     canBeSource: true,
     canBeTarget: true,
     supportsVoiceInput: false,
-    supportsOcr: true,
+    supportsOcr: false,
     supportsTts: true,
     supportsVoiceCloning: false,
   },
@@ -285,7 +285,7 @@ export function supportsVoiceInput(code: string): boolean {
   return getLanguage(code)?.supportsVoiceInput ?? false;
 }
 
-/** Mã này có quét chữ được không (OCR chắc chắn: vi/en/ja/zh). */
+/** Mã này có quét chữ được không (OCR chỉ hỗ trợ vi/en). */
 export function supportsOcr(code: string): boolean {
   return getLanguage(code)?.supportsOcr ?? false;
 }
