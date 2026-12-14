@@ -57,6 +57,21 @@ def test_bug_02_prompt_turn_tokens_are_neutralized():
 
 
 @pytest.mark.security
+def test_prompt_image_tokens_are_neutralized():
+    """Vision markers echoed by OCR must not re-enter the translate prompt."""
+    adapter = TranslationAdapter(model_path=None)
+    prompt = adapter.build_prompt(
+        text="看<start_of_image>图<end_of_image>",
+        source_lang="zh",
+        target_lang="vi",
+    )
+
+    assert "<start_of_image>" not in prompt
+    assert "<end_of_image>" not in prompt
+    assert "< start_of_image >" in prompt
+
+
+@pytest.mark.security
 @pytest.mark.integration
 def test_tts_path_traversal_filename_is_not_used(monkeypatch):
     """A traversal filename must not control the server-side temp path."""

@@ -25,7 +25,7 @@ class _FakeVisionTranslation:
     def __init__(
         self,
         *,
-        text: str = "こんにちは世界",
+        text: str = "Hello world",
         translated: str = "Xin chào thế giới",
         error: Exception | None = None,
         vision_available: bool = True,
@@ -95,7 +95,7 @@ def test_ocr_route_reads_image_with_vision(monkeypatch):
         response = _post_ocr(
             client,
             {
-                "source_language": "ja",
+                "source_language": "en",
                 "target_language": "vi",
                 "include_translation": "true",
             },
@@ -105,12 +105,12 @@ def test_ocr_route_reads_image_with_vision(monkeypatch):
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["extracted_text"] == "こんにちは世界"
-    assert body["detected_language"] == "ja"
+    assert body["extracted_text"] == "Hello world"
+    assert body["detected_language"] == "en"
     assert body["target_language"] == "vi"
     assert body["translated_text"] == "Xin chào thế giới"
-    assert translation.seen_images[0][1] == "ja"
-    assert translation.translate_calls == ["こんにちは世界"]
+    assert translation.seen_images[0][1] == "en"
+    assert translation.translate_calls == ["Hello world"]
     assert "gemma_vision" in recorded
 
 
@@ -120,14 +120,14 @@ def test_ocr_route_is_ocr_only_by_default():
     client = _client(_FakeManager(translation))
     try:
         response = _post_ocr(
-            client, {"source_language": "ja", "target_language": "vi"}
+            client, {"source_language": "en", "target_language": "vi"}
         )
     finally:
         _clear_override()
 
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["extracted_text"] == "こんにちは世界"
+    assert body["extracted_text"] == "Hello world"
     assert body["translated_text"] == ""
     assert translation.translate_calls == []
 
@@ -142,12 +142,12 @@ def test_ocr_route_ocr_only_survives_translation_failure():
     translation = _BrokenTranslate()
     client = _client(_FakeManager(translation))
     try:
-        response = _post_ocr(client, {"source_language": "ja"})
+        response = _post_ocr(client, {"source_language": "en"})
     finally:
         _clear_override()
 
     assert response.status_code == 200, response.text
-    assert response.json()["extracted_text"] == "こんにちは世界"
+    assert response.json()["extracted_text"] == "Hello world"
 
 
 def test_ocr_route_include_translation_failure_returns_502():
@@ -163,7 +163,7 @@ def test_ocr_route_include_translation_failure_returns_502():
         response = _post_ocr(
             client,
             {
-                "source_language": "ja",
+                "source_language": "en",
                 "target_language": "vi",
                 "include_translation": "true",
             },
@@ -179,7 +179,7 @@ def test_ocr_route_returns_503_when_vision_fails(error):
     translation = _FakeVisionTranslation(error=error)
     client = _client(_FakeManager(translation))
     try:
-        response = _post_ocr(client, {"source_language": "ja", "target_language": "vi"})
+        response = _post_ocr(client, {"source_language": "en", "target_language": "vi"})
     finally:
         _clear_override()
 
@@ -191,7 +191,7 @@ def test_ocr_route_returns_503_when_mmproj_is_missing():
     translation = _FakeVisionTranslation(vision_available=False)
     client = _client(_FakeManager(translation))
     try:
-        response = _post_ocr(client, {"source_language": "ja"})
+        response = _post_ocr(client, {"source_language": "en"})
     finally:
         _clear_override()
 
@@ -203,7 +203,7 @@ def test_ocr_route_returns_503_when_mmproj_is_missing():
 def test_ocr_route_returns_503_when_translation_model_is_unavailable():
     client = _client(_UnavailableManager())
     try:
-        response = _post_ocr(client, {"source_language": "ja"})
+        response = _post_ocr(client, {"source_language": "en"})
     finally:
         _clear_override()
 
@@ -223,11 +223,42 @@ def test_ocr_route_requires_source_language():
     assert translation.seen_images == []
 
 
+@pytest.mark.parametrize("lang", ["ja", "zh", "ko", "fr"])
+def test_ocr_route_rejects_source_languages_other_than_vi_en(lang):
+    """Photo OCR is restricted to vi/en as the selected output language."""
+    translation = _FakeVisionTranslation()
+    client = _client(_FakeManager(translation))
+    try:
+        response = _post_ocr(client, {"source_language": lang, "target_language": "vi"})
+    finally:
+        _clear_override()
+
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert "source_language" in detail
+    assert "'vi'" in detail and "'en'" in detail
+    assert translation.seen_images == []
+
+
+def test_ocr_route_normalizes_source_language_before_vision():
+    """'vi-VN' must reach the vision turn as plain 'vi' (its output language)."""
+    translation = _FakeVisionTranslation()
+    client = _client(_FakeManager(translation))
+    try:
+        response = _post_ocr(client, {"source_language": "vi-VN", "target_language": "en"})
+    finally:
+        _clear_override()
+
+    assert response.status_code == 200, response.text
+    assert response.json()["detected_language"] == "vi"
+    assert translation.seen_images[0][1] == "vi"
+
+
 def test_ocr_route_returns_empty_text_for_blank_image():
     translation = _FakeVisionTranslation(text="")
     client = _client(_FakeManager(translation))
     try:
-        response = _post_ocr(client, {"source_language": "ja", "target_language": "vi"})
+        response = _post_ocr(client, {"source_language": "en", "target_language": "vi"})
     finally:
         _clear_override()
 
@@ -282,6 +313,22 @@ def test_extract_text_from_image_returns_empty_for_blank_output():
     adapter = _adapter_with_fake_llm(content="   ")
 
     assert adapter.extract_text_from_image(_png_bytes(), "ja") == ""
+
+
+@pytest.mark.parametrize(
+    "content, expected",
+    [
+        ("<start_of_image>", ""),
+        ("<start_of_image> \n ", ""),
+        ("<start_of_image>你好世界<end_of_image>", "你好世界"),
+        ("<start_of_image>\nXin chào<end_of_image>", "Xin chào"),
+    ],
+)
+def test_extract_text_from_image_strips_vision_special_tokens(content, expected):
+    """Marker echoes from the vision turn must never come back as OCR text."""
+    adapter = _adapter_with_fake_llm(content=content)
+
+    assert adapter.extract_text_from_image(_png_bytes(), "vi") == expected
 
 
 def test_resolve_mmproj_path_finds_file_next_to_the_gguf(tmp_path, monkeypatch):
