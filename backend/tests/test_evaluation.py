@@ -24,16 +24,24 @@ from benchmarks.dataset_loader import (
     get_fleurs_asr_dataset,
     get_flores_dataset,
     get_flores_samples,
+    get_mdpbench_samples,
     get_tts_samples,
     load_context_dataset,
 )
 from benchmarks.metrics import (
+    bootstrap_ci,
+    bootstrap_ratio_ci,
     calculate_cer,
+    calculate_cer_counts,
     calculate_corpus_bleu,
     calculate_sentence_bleu,
     calculate_sentence_chrf,
     calculate_wer,
+    cjk_normalize,
+    diacritic_only_difference,
     evaluate_context_preset_sample,
+    normalized_exact_match,
+    strip_diacritics,
 )
 
 
@@ -129,6 +137,313 @@ def test_builtin_flores_pairs_are_verified_when_cache_exists() -> None:
         if (pair["source"], pair["reference"]) not in cached_pairs
     ]
     assert not missing
+
+
+def test_cjk_normalize_drops_all_whitespace() -> None:
+    assert cjk_normalize(" 欢迎 来到 城市 图书馆 ") == "欢迎来到城市图书馆"
+    assert cjk_normalize("市立 図書館") == "市立図書館"
+
+
+def test_normalized_exact_match_latin_is_case_and_punctuation_insensitive() -> None:
+    assert normalized_exact_match("Hello, World!", "hello world") == 1.0
+    assert normalized_exact_match("xin chào", "Xin chào.") == 1.0
+    assert normalized_exact_match("xin chào", "xin chao") == 0.0
+
+
+def test_normalized_exact_match_cjk_ignores_spacing() -> None:
+    assert normalized_exact_match("欢迎来到城市图书馆", "欢迎 来到 城市 图书馆", cjk=True) == 1.0
+    assert normalized_exact_match("欢迎", "欢迎光临", cjk=True) == 0.0
+
+
+def test_normalized_exact_match_empty_reference() -> None:
+    assert normalized_exact_match("", "") == 1.0
+    assert normalized_exact_match("", "something") == 0.0
+
+
+def test_bootstrap_ci_empty_and_single() -> None:
+    empty = bootstrap_ci([])
+    assert empty["count"] == 0 and empty["mean"] is None
+
+    single = bootstrap_ci([12.5])
+    assert single["count"] == 1
+    assert single["ci_low"] == single["ci_high"] == single["mean"] == 12.5
+
+
+def test_bootstrap_ci_is_deterministic_and_brackets_mean() -> None:
+    values = [10.0, 20.0, 30.0, 40.0, 50.0]
+    first = bootstrap_ci(values, iterations=200, seed=7)
+    second = bootstrap_ci(values, iterations=200, seed=7)
+    assert first == second
+    assert first["count"] == 5
+    assert first["ci_low"] <= first["mean"] <= first["ci_high"]
+    assert first["ci_level"] == 95.0
+
+
+def test_get_mdpbench_samples_filters_cache_offline(tmp_path) -> None:
+    image_dir = tmp_path / "mdpbench" / "MDPBench_img_public"
+    image_dir.mkdir(parents=True)
+    # MDPBench split rule: a stem with exactly 3 underscore-parts is a digital scan.
+    (image_dir / "vi_doc_01.png").write_bytes(b"fake")
+    (image_dir / "vi_newspaper_01_indoor_light_top_wrinkle.jpg").write_bytes(b"fake")
+    (image_dir / "en_doc_02.png").write_bytes(b"fake")
+
+    records = [
+        {
+            "layout_dets": [
+                {"category_type": "text_block", "order": 2, "text": "thứ hai"},
+                {"category_type": "title", "order": 1, "text": "Tiêu đề"},
+                {"category_type": "figure", "order": 0, "text": None},
+            ],
+            "page_info": {
+                "image_path": "vi_doc_01.png",
+                "page_attribute": {"language": "Vietnamese"},
+            },
+        },
+        {
+            "layout_dets": [
+                {"category_type": "text_block", "order": 0, "text": "ảnh chụp"},
+            ],
+            "page_info": {
+                "image_path": "vi_newspaper_01_indoor_light_top_wrinkle.jpg",
+                "page_attribute": {"language": "Vietnamese"},
+            },
+        },
+        {
+            "layout_dets": [
+                {"category_type": "text_block", "order": 0, "text": "english"},
+            ],
+            "page_info": {
+                "image_path": "en_doc_02.png",
+                "page_attribute": {"language": "English"},
+            },
+        },
+    ]
+    (tmp_path / "mdpbench" / "MDPBench_public.json").write_text(
+        json.dumps(records, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    samples, meta = get_mdpbench_samples(
+        languages=["vi"],
+        split="digital",
+        limit=10,
+        cache_dir=tmp_path / "mdpbench",
+        allow_download=False,
+    )
+    assert [s["id"] for s in samples] == ["vi_doc_01"]
+    assert samples[0]["source_language"] == "vi"
+    assert samples[0]["ref_text"] == "Tiêu đề\nthứ hai"
+    assert samples[0]["split"] == "digital"
+    assert meta["returned_samples"] == 1
+    assert meta["source"] == "cache"
+
+
+def test_get_mdpbench_samples_offline_without_json(tmp_path) -> None:
+    samples, meta = get_mdpbench_samples(
+        languages=["vi"],
+        cache_dir=tmp_path / "missing",
+        allow_download=False,
+    )
+    assert samples == []
+    assert meta["returned_samples"] == 0
+    assert meta["error"] == "JSON not cached"
+
+
+def test_get_vintext_samples_crops_instances_offline(tmp_path) -> None:
+    import io
+    import pathlib
+    import zipfile
+
+    from benchmarks.dataset_loader import get_vintext_samples
+    from PIL import Image
+
+    image = Image.new("RGB", (80, 40), color="white")
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+    label = "5,5,60,5,60,30,5,30,WELCOME\n0,0,4,0,4,4,0,4,###\n10,10,50,10,50,20,10,20,XY\n"
+    zip_path = tmp_path / "vintext" / "vintext_original.zip"
+    zip_path.parent.mkdir(parents=True)
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("vietnamese/unseen_test_images/im0001.jpg", buffer.getvalue())
+        archive.writestr("vietnamese/labels/gt_1.txt", label)
+
+    samples, meta = get_vintext_samples(
+        split="test",
+        limit=10,
+        cache_dir=tmp_path / "vintext",
+        allow_download=False,
+    )
+    assert {sample["ref_text"] for sample in samples} == {"WELCOME", "XY"}
+    assert all(sample["source_language"] == "vi" for sample in samples)
+    assert all(sample["split"] == "test" for sample in samples)
+    assert all(sample["image_path"].endswith(".png") for sample in samples)
+    assert all(pathlib.Path(sample["image_path"]).exists() for sample in samples)
+    assert meta["returned_samples"] == 2
+    assert meta["available_samples"] == 2
+    assert meta["source"] == "cache"
+
+
+def test_get_vintext_samples_offline_without_zip(tmp_path) -> None:
+    from benchmarks.dataset_loader import get_vintext_samples
+
+    samples, meta = get_vintext_samples(
+        split="test",
+        cache_dir=tmp_path / "missing",
+        allow_download=False,
+    )
+    assert samples == []
+    assert meta["error"] == "zip not cached"
+
+
+def test_get_icdar_mlt_samples_offline_without_cache(tmp_path) -> None:
+    from benchmarks.dataset_loader import get_icdar_mlt_samples
+
+    samples, meta = get_icdar_mlt_samples(
+        languages=["en"],
+        limit=5,
+        cache_dir=tmp_path / "missing",
+        allow_download=False,
+    )
+    assert samples == []
+    assert "not cached" in meta["error"]
+
+
+def test_parse_vintext_label_skips_malformed_lines() -> None:
+    from benchmarks.dataset_loader import _parse_vintext_label
+
+    records = _parse_vintext_label("1,2,3,4,5,6,7,8,hello\nbad,line\n1,2,3,4,5,6,7,8,with,comma\n")
+    assert [record["text"] for record in records] == ["hello", "with,comma"]
+    assert records[0]["bbox"] == (1.0, 2.0, 7.0, 8.0)
+
+
+def test_calculate_cer_counts_returns_edits_and_ref_chars() -> None:
+    assert calculate_cer_counts("abc", "abd") == (1, 3)
+    assert calculate_cer_counts("abc", "abc") == (0, 3)
+    assert calculate_cer_counts("abc", "abcdef") == (3, 3)
+    assert calculate_cer_counts("", "") == (0, 0)
+
+
+def test_bootstrap_ratio_ci_micro_rate_is_bounded_and_deterministic() -> None:
+    edits = [0, 10, 1]
+    ref_chars = [3, 3, 3]
+    result = bootstrap_ratio_ci(edits, ref_chars, iterations=200, seed=7)
+    # sum(edits)=11, sum(ref_chars)=9 -> 122.22% micro, not the 400% macro mean
+    assert result["mean"] == round(11 / 9 * 100.0, 2)
+    assert result["ci_low"] <= result["mean"] <= result["ci_high"]
+    assert result == bootstrap_ratio_ci(edits, ref_chars, iterations=200, seed=7)
+
+
+def test_strip_diacritics_and_diacritic_only_difference() -> None:
+    assert strip_diacritics("CHỖ") == "CHO"
+    assert strip_diacritics("ĐƯỜNG") == "DUONG"
+    assert diacritic_only_difference("CHỖ", "CHO") is True
+    assert diacritic_only_difference("CHỖ", "CHỌ") is True
+    assert diacritic_only_difference("CHỖ", "CHÓ") is True
+    assert diacritic_only_difference("CHỖ", "CHAY") is False
+    assert diacritic_only_difference("CHỖ", "CHỖ") is False
+
+
+def test_is_description_like_output_flags_descriptions_not_transcriptions() -> None:
+    from scripts.benchmark_extended import _is_description_like_output
+
+    assert _is_description_like_output(
+        "A close-up image of a dark, textured surface with faint lines.",
+        "01",
+    ) is True
+    assert _is_description_like_output(
+        "Hình ảnh này hiển thị chữ PHỞ trên nền màu xanh đậm.",
+        "PHỐ",
+    ) is True
+    assert _is_description_like_output("010-5251-6730", "010-5251-6730") is False
+    assert _is_description_like_output("Welcome to the city library.", "Welcome to the city library.") is False
+    assert _is_description_like_output("", "abc") is False
+
+
+def test_ref_length_bucket_boundaries() -> None:
+    from scripts.benchmark_extended import _ref_length_bucket
+
+    assert _ref_length_bucket("ab") == "1-3 chars"
+    assert _ref_length_bucket("abc") == "1-3 chars"
+    assert _ref_length_bucket("abcd") == "4-6 chars"
+    assert _ref_length_bucket("abcdef") == "4-6 chars"
+    assert _ref_length_bucket("abcdefg") == "7+ chars"
+
+
+def test_ocr_slice_reports_new_metrics() -> None:
+    from scripts.benchmark_extended import _ocr_slice
+
+    records = [
+        {
+            "status": 200,
+            "elapsed_ms": 100.0,
+            "empty_text": False,
+            "degenerate": False,
+            "description_like": False,
+            "cer": 0.0,
+            "edits": 0,
+            "ref_chars": 3,
+            "em": 1.0,
+            "em_without_diacritics": 1.0,
+            "wer": 0.0,
+            "diacritic_only_error": False,
+            "coverage": 1.0,
+            "overlong": False,
+        },
+        {
+            "status": 200,
+            "elapsed_ms": 200.0,
+            "empty_text": False,
+            "degenerate": False,
+            "description_like": True,
+            "cer": 1000.0,
+            "edits": 30,
+            "ref_chars": 3,
+            "em": 0.0,
+            "em_without_diacritics": 0.0,
+            "wer": None,
+            "diacritic_only_error": False,
+            "coverage": 10.0,
+            "overlong": True,
+        },
+        {
+            "status": 200,
+            "elapsed_ms": 300.0,
+            "empty_text": False,
+            "degenerate": False,
+            "description_like": False,
+            "cer": 33.33,
+            "edits": 1,
+            "ref_chars": 3,
+            "em": 0.0,
+            "em_without_diacritics": 1.0,
+            "wer": 50.0,
+            "diacritic_only_error": True,
+            "coverage": 1.0,
+            "overlong": False,
+        },
+    ]
+    bucket = _ocr_slice(records)
+    assert bucket["description_like_cases"] == 1
+    assert bucket["usable_cases"] == 2
+    assert bucket["overlong_cases"] == 1
+    assert bucket["diacritic_only_error_cases"] == 1
+    assert bucket["cer_micro_percent"]["mean"] == round(31 / 9 * 100.0, 2)
+    assert bucket["cer_micro_usable_percent"]["mean"] == round(1 / 6 * 100.0, 2)
+    assert bucket["em_usable_percent"]["mean"] == 50.0
+    assert bucket["cer_median_percent"] == 33.33
+    assert bucket["coverage_median"] == 1.0
+    assert bucket["em_without_diacritics_percent"]["mean"] == round(200 / 3, 2)
+
+
+def test_is_degenerate_output_detects_control_tokens_only() -> None:
+    from scripts.benchmark_extended import _is_degenerate_output
+
+    assert _is_degenerate_output("<start_of_image>") is True
+    assert _is_degenerate_output("  <start_of_image><end_of_turn> ") is True
+    assert _is_degenerate_output("") is False
+    assert _is_degenerate_output("   ") is False
+    assert _is_degenerate_output("<start_of_image>Hello world") is False
+    assert _is_degenerate_output("Welcome to the library.") is False
 
 
 def test_context_preset_evaluation_pass() -> None:

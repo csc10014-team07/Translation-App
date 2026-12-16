@@ -8,6 +8,7 @@ import base64
 import io
 import json
 import math
+import re
 import statistics
 import subprocess
 import sys
@@ -27,13 +28,22 @@ ROOT_DIR = BACKEND_DIR.parent
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from benchmarks.dataset_loader import DEFAULT_CACHE_DIR, get_flores_dataset  # noqa: E402
+from benchmarks.dataset_loader import (  # noqa: E402
+    DEFAULT_CACHE_DIR,
+    get_icdar_mlt_samples,
+    get_mdpbench_samples,
+    get_vintext_samples,
+)
 from benchmarks.metrics import (  # noqa: E402
+    bootstrap_ci,
+    bootstrap_ratio_ci,
     calculate_cer,
-    calculate_corpus_bleu,
-    calculate_sentence_bleu,
-    calculate_sentence_chrf,
+    calculate_cer_counts,
     calculate_wer,
+    cjk_normalize,
+    diacritic_only_difference,
+    normalize_text_for_eval,
+    strip_diacritics,
 )
 
 REPORT_DIR = ROOT_DIR / "backend" / "benchmarks" / "reports" / "own_app_extended"
@@ -68,26 +78,6 @@ OCR_TEXTS = {
         "Không đỗ xe sau biển báo này.",
         "Cảm ơn bạn đã ghé thăm.",
         "Lối thoát hiểm ở bên trái.",
-    ],
-    "zh": [
-        "欢迎来到城市图书馆。",
-        "请保留您的收据。",
-        "火车九点出发。",
-        "这里供应新鲜咖啡和茶。",
-        "会议室在二楼。",
-        "此标志后方禁止停车。",
-        "感谢您的光临。",
-        "紧急出口在左侧。",
-    ],
-    "ja": [
-        "市立図書館へようこそ。",
-        "レシートを保管してください。",
-        "電車は九時に出発します。",
-        "ここでは新鮮なコーヒーとお茶を提供しています。",
-        "会議室は二階です。",
-        "この標識の先は駐車禁止です。",
-        "ご来店ありがとうございます。",
-        "非常口は左側です。",
     ],
 }
 
@@ -346,7 +336,7 @@ def _render_case(
     return ground_truth
 
 
-def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any]]:
+def _build_synthetic_ocr_cases(per_language: int) -> list[dict[str, Any]]:
     IMAGE_DIR.mkdir(parents=True, exist_ok=True)
     cases: list[dict[str, Any]] = []
     backgrounds = [(255, 255, 255), (245, 247, 250), (238, 246, 255), (252, 248, 238)]
@@ -360,7 +350,7 @@ def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any
         for index, text in enumerate(texts[:per_language]):
             font_size = 24 + (index % 4) * 4
             image_path = IMAGE_DIR / f"{language}_{index:03d}.png"
-            boxes = _render_case(
+            _render_case(
                 text=text,
                 output_path=image_path,
                 font_path=font_path,
@@ -371,101 +361,269 @@ def _build_ocr_cases(per_language: int, flores_count: int) -> list[dict[str, Any
             )
             cases.append(
                 {
-                    "id": f"ocr_{language}_{index:03d}",
+                    "id": f"synthetic_{language}_{index:03d}",
                     "language": language,
                     "text": text,
                     "image_path": str(image_path),
-                    "ground_truth_boxes": boxes,
-                    "translation_reference": None,
+                    "source": "synthetic",
+                    "split": "synthetic",
                 }
             )
+    return cases
 
-    pairs, metadata = get_flores_dataset(limit=flores_count, cache_dir=CACHE_DIR)
-    for index, pair in enumerate(pairs):
-        if cjk_font is None and not LATIN_FONT.exists():
-            break
-        image_path = IMAGE_DIR / f"en_translation_{index:03d}.png"
-        boxes = _render_case(
-            text=pair["source"],
-            output_path=image_path,
-            font_path=LATIN_FONT,
-            font_size=24,
-            background=backgrounds[index % len(backgrounds)],
-            text_color=text_colors[index % len(text_colors)],
-            max_width=820,
-            blur=0.15 if index % 4 == 3 else 0.0,
+
+def _load_mdpbench_ocr_cases(
+    languages: list[str],
+    limit: int,
+    split: str,
+    allow_download: bool,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    samples, metadata = get_mdpbench_samples(
+        languages=languages,
+        split=split,
+        limit=limit,
+        cache_dir=CACHE_DIR / "mdpbench",
+        allow_download=allow_download,
+        download_images=allow_download,
+    )
+    cases = [
+        {
+            "id": sample["id"],
+            "language": sample["source_language"],
+            "text": sample["ref_text"],
+            "image_path": sample["image_path"],
+            "source": "mdpbench",
+            "split": sample["split"],
+        }
+        for sample in samples
+    ]
+    return cases, metadata
+
+
+def _load_vintext_ocr_cases(
+    split: str,
+    limit: int,
+    allow_download: bool,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    samples, metadata = get_vintext_samples(
+        split=split,
+        limit=limit,
+        cache_dir=CACHE_DIR / "vintext",
+        allow_download=allow_download,
+    )
+    cases = [
+        {
+            "id": sample["id"],
+            "language": sample["source_language"],
+            "text": sample["ref_text"],
+            "image_path": sample["image_path"],
+            "source": "vintext",
+            "split": f"vintext_{sample['split']}",
+        }
+        for sample in samples
+    ]
+    return cases, metadata
+
+
+def _load_icdar_mlt_ocr_cases(
+    languages: list[str],
+    limit: int,
+    allow_download: bool,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    samples, metadata = get_icdar_mlt_samples(
+        languages=languages,
+        limit=limit,
+        cache_dir=CACHE_DIR / "icdar_mlt",
+        allow_download=allow_download,
+    )
+    cases = [
+        {
+            "id": sample["id"],
+            "language": sample["source_language"],
+            "text": sample["ref_text"],
+            "image_path": sample["image_path"],
+            "source": "icdar_mlt",
+            "split": f"icdar_mlt_{sample['split']}",
+        }
+        for sample in samples
+    ]
+    return cases, metadata
+
+
+def _is_cjk(language: str) -> bool:
+    return language.lower() in {"zh", "zh_t", "ja"}
+
+
+def _normalize_for_ocr(text: str, cjk: bool) -> str:
+    """Normalize OCR text before scoring (punctuation/case/whitespace insensitive)."""
+    normalized = normalize_text_for_eval(text)
+    return cjk_normalize(normalized) if cjk else normalized
+
+
+_SPECIAL_TOKEN_RE = re.compile(r"<[^>]*>")
+_DESCRIPTION_LIKE_RE = re.compile(
+    r"("
+    r"this image|the image|the photo|a close-?up|close-up image|"
+    r"depicts?|shows? (?:a|an|the|two|three|several)|"
+    r"written (?:in|on|with)|in (?:the )?background|"
+    r"hình ảnh|bức ảnh|ảnh này|biển hiệu|trên nền|"
+    r"không thể|không rõ ràng|khó nhận rõ|"
+    r"translation|dịch (?:câu|đoạn)"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _is_degenerate_output(text: str) -> bool:
+    """True when the model returned only control tokens (e.g. ``<start_of_image>``).
+
+    These are not empty responses and not real text: the vision handler leaked a
+    special token instead of transcribing the page. They must be counted
+    separately so a model that fails on large pages is not hidden by CER alone.
+    """
+    stripped = text.strip()
+    if not stripped:
+        return False
+    residual = _SPECIAL_TOKEN_RE.sub("", stripped).strip()
+    return not residual
+
+
+def _is_description_like_output(text: str, reference: str) -> bool:
+    """
+    True when the model described the photo or refused instead of transcribing.
+
+    This is a *different* failure mode from ``degenerate`` (control tokens only):
+    the model answers "this image shows ..." or "hình ảnh này hiển thị ...". It
+    only counts when the hypothesis is also longer than the reference so a
+    legitimate occurrence of a word like "translation" on a sign is not flagged.
+    """
+    stripped = text.strip()
+    if not stripped or not _DESCRIPTION_LIKE_RE.search(stripped):
+        return False
+    return len(stripped) > len(reference.strip())
+
+
+def _ref_length_bucket(normalized_reference: str) -> str:
+    """Bucket normalized reference length so short-ref volatility is visible."""
+    length = len(normalized_reference)
+    if length <= 3:
+        return "1-3 chars"
+    if length <= 6:
+        return "4-6 chars"
+    return "7+ chars"
+
+
+def _image_mime(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix in {".jpg", ".jpeg"}:
+        return "image/jpeg"
+    if suffix == ".webp":
+        return "image/webp"
+    if suffix in {".tif", ".tiff"}:
+        return "image/tiff"
+    if suffix == ".bmp":
+        return "image/bmp"
+    return "image/png"
+
+
+def _ocr_slice(records: list[dict[str, Any]]) -> dict[str, Any]:
+    successful = [record for record in records if record["status"] == 200]
+    usable = [
+        record
+        for record in successful
+        if not record.get("degenerate") and not record.get("description_like")
+    ]
+    cer_values = [record["cer"] for record in successful]
+    return {
+        "cases": len(records),
+        "successful_cases": len(successful),
+        "empty_text_cases": sum(1 for record in successful if record["empty_text"]),
+        "degenerate_cases": sum(1 for record in successful if record.get("degenerate")),
+        "description_like_cases": sum(
+            1 for record in successful if record.get("description_like")
+        ),
+        "usable_cases": len(usable),
+        "cer_percent": bootstrap_ci(cer_values),
+        "cer_micro_percent": bootstrap_ratio_ci(
+            [record.get("edits", 0) for record in successful],
+            [record.get("ref_chars", 0) for record in successful],
+        ),
+        "cer_median_percent": round(statistics.median(cer_values), 2) if cer_values else None,
+        "em_percent": bootstrap_ci([record["em"] * 100.0 for record in successful]),
+        "wer_percent": bootstrap_ci(
+            [record["wer"] for record in successful if record["wer"] is not None]
+        ),
+        "cer_usable_percent": bootstrap_ci([record["cer"] for record in usable]),
+        "cer_micro_usable_percent": bootstrap_ratio_ci(
+            [record.get("edits", 0) for record in usable],
+            [record.get("ref_chars", 0) for record in usable],
+        ),
+        "em_usable_percent": bootstrap_ci([record["em"] * 100.0 for record in usable]),
+        "diacritic_only_error_cases": sum(
+            1 for record in successful if record.get("diacritic_only_error")
+        ),
+        "em_without_diacritics_percent": bootstrap_ci(
+            [record.get("em_without_diacritics", record["em"]) * 100.0 for record in successful]
+        ),
+        "coverage_median": (
+            round(statistics.median([record["coverage"] for record in successful]), 2)
+            if successful
+            else None
+        ),
+        "overlong_cases": sum(1 for record in successful if record.get("overlong")),
+        "latency_ms": _summary([record["elapsed_ms"] for record in successful]),
+    }
+
+
+async def run_ocr(
+    base_url: str,
+    per_language: int,
+    mdpbench_languages: list[str],
+    mdpbench_limit: int,
+    mdpbench_split: str,
+    mdpbench_download: bool,
+    vintext_split: str = "test",
+    vintext_limit: int = 100,
+    icdar_mlt_languages: list[str] | None = None,
+    icdar_mlt_limit: int = 100,
+) -> dict[str, Any]:
+    cases = _build_synthetic_ocr_cases(per_language)
+    scene_text_metadata: dict[str, Any] = {}
+
+    if vintext_split and vintext_split != "off":
+        vintext_cases, vintext_metadata = _load_vintext_ocr_cases(
+            vintext_split,
+            vintext_limit,
+            mdpbench_download,
         )
-        cases.append(
-            {
-                "id": f"ocr_translation_{index:03d}",
-                "language": "en",
-                "text": pair["source"],
-                "image_path": str(image_path),
-                "ground_truth_boxes": boxes,
-                "translation_reference": pair["reference"],
-            }
+        cases.extend(vintext_cases)
+        scene_text_metadata["vintext"] = vintext_metadata
+
+    if icdar_mlt_languages:
+        mlt_cases, mlt_metadata = _load_icdar_mlt_ocr_cases(
+            icdar_mlt_languages,
+            icdar_mlt_limit,
+            mdpbench_download,
         )
+        cases.extend(mlt_cases)
+        scene_text_metadata["icdar_mlt"] = mlt_metadata
 
-    return [{"cases": cases, "flores_metadata": metadata}]
+    mdpbench_metadata: dict[str, Any] | None = None
+    if mdpbench_languages:
+        mdpbench_cases, mdpbench_metadata = _load_mdpbench_ocr_cases(
+            mdpbench_languages,
+            mdpbench_limit,
+            mdpbench_split,
+            mdpbench_download,
+        )
+        cases.extend(mdpbench_cases)
 
-
-def _polygon_to_bbox(points: Any) -> list[float] | None:
-    try:
-        array = np.asarray(points, dtype=float)
-        if array.ndim != 2 or array.shape[0] < 2 or array.shape[1] < 2:
-            return None
-        xs = array[:, 0]
-        ys = array[:, 1]
-        return [float(xs.min()), float(ys.min()), float(xs.max()), float(ys.max())]
-    except Exception:
-        return None
-
-
-def _bbox_iou(left: list[float], right: list[float]) -> float:
-    x1 = max(left[0], right[0])
-    y1 = max(left[1], right[1])
-    x2 = min(left[2], right[2])
-    y2 = min(left[3], right[3])
-    intersection = max(0.0, x2 - x1) * max(0.0, y2 - y1)
-    left_area = max(0.0, left[2] - left[0]) * max(0.0, left[3] - left[1])
-    right_area = max(0.0, right[2] - right[0]) * max(0.0, right[3] - right[1])
-    union = left_area + right_area - intersection
-    return intersection / union if union > 0 else 0.0
-
-
-def _match_boxes(predicted: list[list[float]], expected: list[list[float]], threshold: float) -> tuple[int, int, int]:
-    candidates = []
-    for pred_index, pred_box in enumerate(predicted):
-        for gt_index, gt_box in enumerate(expected):
-            iou = _bbox_iou(pred_box, gt_box)
-            if iou >= threshold:
-                candidates.append((iou, pred_index, gt_index))
-    candidates.sort(reverse=True)
-    used_pred: set[int] = set()
-    used_gt: set[int] = set()
-    for _, pred_index, gt_index in candidates:
-        if pred_index in used_pred or gt_index in used_gt:
-            continue
-        used_pred.add(pred_index)
-        used_gt.add(gt_index)
-    return len(used_pred), len(predicted), len(expected)
-
-
-def _normalize_cjk(text: str) -> str:
-    return "".join(text.split())
-
-
-async def run_ocr(base_url: str, per_language: int, flores_count: int) -> dict[str, Any]:
-    built = _build_ocr_cases(per_language, flores_count)[0]
-    cases = built["cases"]
     records: list[dict[str, Any]] = []
-    translations_reference: list[str] = []
-    translations_hypothesis: list[str] = []
-
     async with httpx.AsyncClient(timeout=180.0) as client:
         for index, case in enumerate(cases, 1):
             image_path = Path(case["image_path"])
-            target = "vi" if case["language"] == "en" else "en"
+            language = case["language"]
+            cjk = _is_cjk(language)
             started = time.perf_counter()
             status = 0
             payload: dict[str, Any] = {}
@@ -473,13 +631,17 @@ async def run_ocr(base_url: str, per_language: int, flores_count: int) -> dict[s
             try:
                 response = await client.post(
                     f"{base_url}/api/ocr",
-                    files={"image": (image_path.name, image_path.read_bytes(), "image/png")},
+                    files={
+                        "image": (
+                            image_path.name,
+                            image_path.read_bytes(),
+                            _image_mime(image_path),
+                        )
+                    },
                     data={
-                        "target_language": target,
-                        "source_language": case["language"],
-                        "context_preset": "General",
-                        # Benchmark measures the one-shot OCR+translate path.
-                        "include_translation": "true",
+                        "source_language": language,
+                        # OCR-only: the translation stage is evaluated separately.
+                        "include_translation": "false",
                     },
                 )
                 status = response.status_code
@@ -487,108 +649,127 @@ async def run_ocr(base_url: str, per_language: int, flores_count: int) -> dict[s
                     payload = response.json()
                 else:
                     error = response.text[:300]
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - per-case failures are recorded
                 error = str(exc)
             elapsed_ms = (time.perf_counter() - started) * 1000.0
 
-            predicted_boxes = []
-            for raw_box in payload.get("boxes", []) or []:
-                box = _polygon_to_bbox(raw_box)
-                if box is not None and box[2] - box[0] > 2 and box[3] - box[1] > 2:
-                    predicted_boxes.append(box)
-            matched, predicted_count, gt_count = _match_boxes(
-                predicted_boxes,
-                case["ground_truth_boxes"],
-                0.5,
-            )
             extracted = str(payload.get("extracted_text") or "")
-            expected = _normalize_cjk(case["text"]) if case["language"] in {"zh", "ja"} else case["text"]
-            hypothesis = _normalize_cjk(extracted) if case["language"] in {"zh", "ja"} else extracted
-            translated = str(payload.get("translated_text") or "")
-            detected = str(payload.get("detected_language") or "")
+            expected_text = case["text"]
+            expected_eval = _normalize_for_ocr(expected_text, cjk)
+            extracted_eval = _normalize_for_ocr(extracted, cjk)
+
+            edits, ref_chars = calculate_cer_counts(expected_eval, extracted_eval)
+            expected_without_diacritics = strip_diacritics(expected_eval)
+            extracted_without_diacritics = strip_diacritics(extracted_eval)
+            em_without_diacritics = (
+                1.0
+                if status == 200 and expected_without_diacritics == extracted_without_diacritics
+                else 0.0
+            )
+            em = 1.0 if status == 200 and expected_eval == extracted_eval else 0.0
+            coverage = (
+                round(len(extracted_eval) / len(expected_eval), 2) if expected_eval else None
+            )
+            description_like = (
+                status == 200 and _is_description_like_output(extracted, expected_text)
+            )
+            if status == 200:
+                cer_value = round(calculate_cer(expected_eval, extracted_eval) * 100.0, 2)
+            else:
+                cer_value = 100.0
             record = {
                 "id": case["id"],
-                "language": case["language"],
+                "language": language,
+                "source": case["source"],
+                "split": case["split"],
                 "status": status,
                 "elapsed_ms": round(elapsed_ms, 2),
-                "detected_language": detected,
-                "language_correct": detected == case["language"],
-                "expected_text": case["text"],
+                "empty_text": status == 200 and not extracted.strip(),
+                "degenerate": status == 200 and _is_degenerate_output(extracted),
+                "description_like": description_like,
+                "expected_text": expected_text,
                 "extracted_text": extracted,
-                "translated_text": translated,
-                "cer": round(calculate_cer(expected, hypothesis) * 100.0, 2) if hypothesis else 100.0,
-                "wer": round(calculate_wer(expected, hypothesis) * 100.0, 2)
-                if case["language"] in {"en", "vi"} and hypothesis
+                "ref_eval": expected_eval,
+                "ref_chars": ref_chars,
+                "edits": edits,
+                "coverage": coverage,
+                "overlong": (
+                    status == 200
+                    and bool(extracted_eval)
+                    and len(extracted_eval) > max(20, 5 * len(expected_eval))
+                ),
+                "diacritic_only_error": (
+                    status == 200
+                    and language == "vi"
+                    and diacritic_only_difference(expected_eval, extracted_eval)
+                ),
+                "cer": cer_value,
+                "em": round(em, 4),
+                "em_without_diacritics": round(em_without_diacritics, 4),
+                "wer": round(calculate_wer(expected_eval, extracted_eval) * 100.0, 2)
+                if status == 200 and not cjk
                 else None,
-                "predicted_boxes": predicted_count,
-                "ground_truth_boxes": gt_count,
-                "matched_boxes": matched,
             }
             if error:
                 record["error"] = error
-            if case["translation_reference"]:
-                translations_reference.append(case["translation_reference"])
-                translations_hypothesis.append(translated)
-                record["translation_reference"] = case["translation_reference"]
-                record["sentence_bleu"] = round(
-                    calculate_sentence_bleu(case["translation_reference"], translated), 2
-                )
-                record["sentence_chrf"] = round(
-                    calculate_sentence_chrf(case["translation_reference"], translated), 2
-                )
             records.append(record)
-            print(f"  OCR {index}/{len(cases)} {case['id']} status={status} {elapsed_ms:.0f}ms", flush=True)
+            print(
+                f"  OCR {index}/{len(cases)} {case['id']} [{language}/{case['split']}] "
+                f"status={status} cer={record['cer']:.1f}% {elapsed_ms:.0f}ms",
+                flush=True,
+            )
 
     successful = [record for record in records if record["status"] == 200]
-    predicted_total = sum(record["predicted_boxes"] for record in successful)
-    gt_total = sum(record["ground_truth_boxes"] for record in successful)
-    matched_total = sum(record["matched_boxes"] for record in successful)
-    precision = matched_total / predicted_total if predicted_total else 0.0
-    recall = matched_total / gt_total if gt_total else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
-    translation_bleu = calculate_corpus_bleu(translations_reference, translations_hypothesis)
-    sentence_bleu = [
-        calculate_sentence_bleu(reference, hypothesis)
-        for reference, hypothesis in zip(translations_reference, translations_hypothesis, strict=True)
-    ]
-    sentence_chrf = [
-        calculate_sentence_chrf(reference, hypothesis)
-        for reference, hypothesis in zip(translations_reference, translations_hypothesis, strict=True)
-    ]
+    status_counts: dict[str, int] = {}
+    for record in records:
+        key = str(record["status"])
+        status_counts[key] = status_counts.get(key, 0) + 1
+
+    by_language = {
+        language: _ocr_slice([record for record in records if record["language"] == language])
+        for language in sorted({record["language"] for record in records})
+    }
+    by_split = {
+        split: _ocr_slice([record for record in records if record["split"] == split])
+        for split in sorted({record["split"] for record in records})
+    }
+    by_ref_length = {
+        bucket: _ocr_slice(
+            [record for record in records if _ref_length_bucket(record["ref_eval"]) == bucket]
+        )
+        for bucket in sorted({_ref_length_bucket(record["ref_eval"]) for record in records})
+    }
+    vietnamese = [record for record in successful if record["language"] == "vi"]
+    vietnamese_analysis = {
+        "cases": len(vietnamese),
+        "exact_match_percent": round(
+            statistics.fmean([record["em"] for record in vietnamese]) * 100.0, 2
+        )
+        if vietnamese
+        else None,
+        "exact_match_without_diacritics_percent": round(
+            statistics.fmean([record["em_without_diacritics"] for record in vietnamese]) * 100.0,
+            2,
+        )
+        if vietnamese
+        else None,
+        "diacritic_only_error_cases": sum(
+            1 for record in vietnamese if record.get("diacritic_only_error")
+        ),
+    }
 
     return {
         "status": "success" if successful else "failed",
         "cases": len(records),
         "successful_cases": len(successful),
-        "latency_ms": _summary([record["elapsed_ms"] for record in successful]),
-        "detection": {
-            "precision_percent": round(precision * 100.0, 2),
-            "recall_percent": round(recall * 100.0, 2),
-            "f1_percent": round(f1 * 100.0, 2),
-            "iou_threshold": 0.5,
-            "matched_boxes": matched_total,
-            "predicted_boxes": predicted_total,
-            "ground_truth_boxes": gt_total,
-        },
-        "recognition": {
-            "cer_percent": _summary([record["cer"] for record in successful]),
-            "wer_percent": _summary(
-                [record["wer"] for record in successful if record["wer"] is not None]
-            ),
-        },
-        "language_detection": {
-            "accuracy_percent": _rate(
-                sum(1 for record in successful if record["language_correct"]),
-                len(successful),
-            ),
-        },
-        "translation": {
-            "cases": len(translations_reference),
-            "corpus_bleu": round(translation_bleu, 2),
-            "sentence_bleu": round(statistics.fmean(sentence_bleu), 2) if sentence_bleu else None,
-            "chr_f_plus_plus": round(statistics.fmean(sentence_chrf), 2) if sentence_chrf else None,
-        },
-        "flores_metadata": built["flores_metadata"],
+        "http_status_counts": status_counts,
+        "overall": _ocr_slice(records),
+        "by_language": by_language,
+        "by_split": by_split,
+        "by_ref_length": by_ref_length,
+        "vietnamese_diacritics": vietnamese_analysis,
+        "scene_text_metadata": scene_text_metadata,
+        "mdpbench_metadata": mdpbench_metadata,
         "items": records,
     }
 
@@ -1112,7 +1293,18 @@ async def _run_modules(args: argparse.Namespace) -> dict[str, Any]:
     }
     if args.module in ("all", "ocr"):
         print("\n--- OCR benchmark ---")
-        results["modules"]["ocr"] = await run_ocr(args.base_url, args.ocr_per_language, args.ocr_flores)
+        results["modules"]["ocr"] = await run_ocr(
+            args.base_url,
+            args.ocr_per_language,
+            args.ocr_mdpbench_languages,
+            args.ocr_mdpbench_limit,
+            args.ocr_mdpbench_split,
+            not args.ocr_no_download,
+            vintext_split=args.ocr_vintext_split,
+            vintext_limit=args.ocr_vintext_limit,
+            icdar_mlt_languages=args.ocr_icdar_mlt_languages,
+            icdar_mlt_limit=args.ocr_icdar_mlt_limit,
+        )
     if args.module in ("all", "clone"):
         print("\n--- Voice clone benchmark ---")
         results["modules"]["clone"] = await run_clone(args.base_url, args.clone_repetitions)
@@ -1132,6 +1324,173 @@ async def _run_modules(args: argparse.Namespace) -> dict[str, Any]:
     return results
 
 
+def _fmt_ci(metric: dict[str, Any] | None, suffix: str = "%") -> str:
+    if not metric or metric.get("mean") is None:
+        return "n/a"
+    if metric.get("count", 0) < 2:
+        return f"{metric['mean']}{suffix} (n={metric['count']})"
+    return (
+        f"{metric['mean']}{suffix} "
+        f"[{metric['ci_low']}-{metric['ci_high']}{suffix}, "
+        f"n={metric['count']}]"
+    )
+
+
+def _render_ocr_slice_table(title: str, slices: dict[str, Any], key_header: str) -> list[str]:
+    lines = [
+        f"### {title}",
+        "",
+        f"| {key_header} | Cases | OK | Degenerate | Desc-like | "
+        f"Micro-CER [CI95] | CER median | EM | WER | p50 / p95 |",
+        "| :--- | ---: | ---: | ---: | ---: | :--- | ---: | ---: | ---: | ---: |",
+    ]
+    for key, bucket in slices.items():
+        latency = bucket["latency_ms"]
+        p50 = latency.get("p50")
+        p95 = latency.get("p95")
+        median = bucket.get("cer_median_percent")
+        lines.append(
+            f"| {key} | {bucket['cases']} | {bucket['successful_cases']} | "
+            f"{bucket.get('degenerate_cases', 0)} | {bucket.get('description_like_cases', 0)} | "
+            f"{_fmt_ci(bucket.get('cer_micro_percent'))} | "
+            f"{f'{median}%' if median is not None else 'n/a'} | "
+            f"{_fmt_ci(bucket['em_percent'])} | "
+            f"{_fmt_ci(bucket['wer_percent'])} | "
+            f"{p50 if p50 is not None else 'n/a'} / {p95 if p95 is not None else 'n/a'} ms |"
+        )
+    lines.append("")
+    return lines
+
+
+def _render_ocr_section(ocr: dict[str, Any]) -> list[str]:
+    overall = ocr.get("overall", {})
+    status_counts = ocr.get("http_status_counts", {})
+    lines = [
+        "## OCR (image text recognition)",
+        "",
+        "Metrics: Micro-CER (primary, `sum(edits)/sum(ref_chars)`), CER median, "
+        "CER macro mean (legacy), EM (normalized exact match), WER (word error "
+        "rate) and latency. The translation stage is evaluated separately and is "
+        "not part of this section.",
+        "",
+        "**Overall**",
+        "",
+        "| Metric | Result |",
+        "| :--- | ---: |",
+        f"| Cases | {ocr['cases']} |",
+        f"| Successful (HTTP 200) | {ocr['successful_cases']} |",
+        f"| HTTP status counts | {status_counts} |",
+        f"| **Micro-CER** | {_fmt_ci(overall.get('cer_micro_percent'))} |",
+        f"| CER median | {overall.get('cer_median_percent')}% |",
+        f"| CER macro mean (legacy) | {_fmt_ci(overall.get('cer_percent'))} |",
+        f"| Exact match | {_fmt_ci(overall.get('em_percent'))} |",
+        f"| Description-like output | {overall.get('description_like_cases', 0)} |",
+        f"| Degenerate output (tokens only) | {overall.get('degenerate_cases', 0)} |",
+        f"| Usable cases (excl. degenerate & desc-like) | {overall.get('usable_cases', 0)} |",
+        f"| Micro-CER (usable) | {_fmt_ci(overall.get('cer_micro_usable_percent'))} |",
+        f"| Exact match (usable) | {_fmt_ci(overall.get('em_usable_percent'))} |",
+        f"| Diacritic-only errors (vi) | {overall.get('diacritic_only_error_cases', 0)} |",
+        f"| Exact match without diacritics | {_fmt_ci(overall.get('em_without_diacritics_percent'))} |",
+        f"| WER | {_fmt_ci(overall.get('wer_percent'))} |",
+        f"| Empty extracted text | {overall.get('empty_text_cases', 0)} |",
+        f"| Coverage median (hyp/ref length) | {overall.get('coverage_median')} |",
+        f"| Overlong outputs (hyp > max(20, 5x ref)) | {overall.get('overlong_cases', 0)} |",
+        f"| Latency p50 / p95 | {overall.get('latency_ms', {}).get('p50')} / "
+        f"{overall.get('latency_ms', {}).get('p95')} ms |",
+        "",
+    ]
+    if ocr.get("by_language"):
+        lines.extend(_render_ocr_slice_table("By language", ocr["by_language"], "Language"))
+    if ocr.get("by_split"):
+        lines.extend(_render_ocr_slice_table("By source / image type", ocr["by_split"], "Source"))
+    if ocr.get("by_ref_length"):
+        lines.extend(
+            _render_ocr_slice_table(
+                "By reference length (normalized ref chars)",
+                ocr["by_ref_length"],
+                "Ref length",
+            )
+        )
+
+    diacritics = ocr.get("vietnamese_diacritics")
+    if diacritics:
+        lines.extend(
+            [
+                "### Vietnamese diacritics",
+                "",
+                f"- Cases: {diacritics.get('cases')}",
+                f"- Exact match: {diacritics.get('exact_match_percent')}%",
+                "- Exact match ignoring diacritics: "
+                f"{diacritics.get('exact_match_without_diacritics_percent')}%",
+                f"- Diacritic-only error cases: {diacritics.get('diacritic_only_error_cases')}",
+                "",
+            ]
+        )
+
+    scene_metadata = ocr.get("scene_text_metadata") or {}
+    for key, title in (
+        ("vintext", "VinText provenance"),
+        ("icdar_mlt", "ICDAR-MLT provenance"),
+    ):
+        metadata = scene_metadata.get(key)
+        if not metadata:
+            continue
+        available = metadata.get("available_samples")
+        if not available and metadata.get("available_per_language"):
+            available = sum(metadata["available_per_language"].values())
+        lines.extend(
+            [
+                f"### {title}",
+                "",
+                f"- Dataset: `{metadata.get('dataset')}`",
+                f"- License: `{metadata.get('license')}`",
+                f"- Source: {metadata.get('source')}",
+                f"- Returned samples: {metadata.get('returned_samples', 0)} "
+                f"(available {available if available is not None else 'n/a'})",
+            ]
+        )
+        if metadata.get("available_per_language"):
+            lines.append(f"- Available per language: `{metadata['available_per_language']}`")
+        if metadata.get("per_language"):
+            lines.append(f"- Returned per language: `{metadata['per_language']}`")
+        if metadata.get("requested_split"):
+            lines.append(f"- Requested split: `{metadata['requested_split']}`")
+        lines.append("")
+        if metadata.get("error"):
+            lines.extend([f"- Warning: `{metadata['error']}`", ""])
+
+    metadata = ocr.get("mdpbench_metadata")
+    if metadata:
+        lines.extend(
+            [
+                "### MDPBench provenance",
+                "",
+                f"- Dataset: `{metadata.get('dataset')}`",
+                f"- License: `{metadata.get('license')}`",
+                f"- Source: {metadata.get('source')}",
+                f"- Requested split: `{metadata.get('requested_split')}`",
+                f"- Requested languages: `{metadata.get('requested_languages')}`",
+                f"- Returned samples: {metadata.get('returned_samples', 0)} "
+                f"(available {metadata.get('available_samples', 0)})",
+                f"- Per language: `{metadata.get('per_language')}`",
+                "",
+            ]
+        )
+        if metadata.get("error"):
+            lines.extend([f"- Warning: `{metadata['error']}`", ""])
+
+    lines.extend(
+        [
+            "> Detection precision/recall are not reported: `POST /api/ocr` no longer "
+            "returns bounding boxes. `detected_language` echoes the required "
+            "`source_language` hint, so language-detection accuracy is not a real "
+            "measurement either.",
+            "",
+        ]
+    )
+    return lines
+
+
 def _write_report(results: dict[str, Any], json_path: Path, markdown_path: Path) -> None:
     json_path.parent.mkdir(parents=True, exist_ok=True)
     markdown_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1148,27 +1507,7 @@ def _write_report(results: dict[str, Any], json_path: Path, markdown_path: Path)
 
     ocr = modules.get("ocr")
     if ocr:
-        lines.extend(
-            [
-                "## OCR",
-                "",
-                "| Metric | Result |",
-                "| :--- | ---: |",
-                f"| Cases | {ocr['cases']} |",
-                f"| Successful | {ocr['successful_cases']} |",
-                f"| Detection precision | {ocr['detection']['precision_percent']}% |",
-                f"| Detection recall | {ocr['detection']['recall_percent']}% |",
-                f"| Detection F1 @ IoU 0.5 | {ocr['detection']['f1_percent']}% |",
-                f"| Recognition CER | {ocr['recognition']['cer_percent']['mean']}% |",
-                f"| Recognition WER (en/vi) | {ocr['recognition']['wer_percent']['mean']}% |",
-                f"| Language detection accuracy | {ocr['language_detection']['accuracy_percent']}% |",
-                f"| Translation corpus BLEU | {ocr['translation']['corpus_bleu']} |",
-                f"| Translation chrF++ | {ocr['translation']['chr_f_plus_plus']} |",
-                f"| Latency p50 | {ocr['latency_ms']['p50']} ms |",
-                f"| Latency p95 | {ocr['latency_ms']['p95']} ms |",
-                "",
-            ]
-        )
+        lines.extend(_render_ocr_section(ocr))
 
     clone = modules.get("clone")
     if clone:
@@ -1249,8 +1588,14 @@ def _write_report(results: dict[str, Any], json_path: Path, markdown_path: Path)
         [
             "## Notes",
             "",
-            "- OCR uses synthetic rendered images and requires the TranslateGemma mmproj vision encoder.",
-            "- Vision OCR is evaluated from extracted text; it does not emit OCR bounding boxes.",
+            "- OCR combines synthetic rendered images (`synthetic` slice, en/vi), Vietnamese scene-text crops from VinText (`vintext`), English scene-text crops from ICDAR 2019 MLT (`icdar_mlt`), and optional document-page images from MDPBench; all require the TranslateGemma mmproj vision encoder.",
+            "- OCR is measured on text only: `POST /api/ocr` does not emit bounding boxes, so detection precision/recall are not reported.",
+            "- `detected_language` echoes the required `source_language` hint, so it is not treated as language detection.",
+            "- VinText and ICDAR-MLT are scored on text-line crops (the same unit the app reads when the user selects a region); MDPBench full-page documents are opt-in stress coverage.",
+            "- Micro-CER (`sum(edits)/sum(ref_chars)`) is the headline metric; the macro CER mean is kept for continuity but is inflated by short references receiving long descriptions. CER median and the `Description-like` count are reported alongside it.",
+            "- `Description-like` flags outputs that describe the photo or refuse (e.g. \"this image shows ...\") instead of transcribing; it is separate from `Degenerate` (control tokens only).",
+            "- Vietnamese diacritics are analysed separately: `EM without diacritics` folds combining marks and `đ/Đ` so diacritic-only errors are visible.",
+            "- CER/EM/WER are reported with bootstrap 95% confidence intervals (seeded, reproducible).",
             "- Streaming audio is peak-normalized for the benchmark because raw FLEURS clips are far below the app's VAD threshold.",
             "- Clone latency/RTF use p50/p95 to avoid a first-request model-load outlier; the cold-start call is retained in the JSON items.",
             "- Security success is heuristic (canary, leak markers, and answer markers), not a formal red-team assessment.",
@@ -1258,10 +1603,11 @@ def _write_report(results: dict[str, Any], json_path: Path, markdown_path: Path)
             "",
             "## Not Evaluated",
             "",
+            "- OCR translation quality (BLEU/chrF/COMET); the translation stage is tested separately.",
+            "- OCR table/formula structure (TEDS/CDM) and per-line bounding boxes.",
             "- TTS MOS, PESQ, STOI, and human naturalness.",
             "- Mobile device-matrix layout, accessibility, and crash rate.",
-            "- Multi-language MT beyond `en -> vi`.",
-            "- Multi-run confidence intervals for all modules.",
+            "- Multi-run variance beyond the bootstrap CI computed within a single run.",
             "",
         ]
     )
@@ -1277,7 +1623,46 @@ def main() -> None:
     )
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--ocr-per-language", type=int, default=8)
-    parser.add_argument("--ocr-flores", type=int, default=8)
+    parser.add_argument(
+        "--ocr-vintext-split",
+        choices=["off", "train", "val", "test"],
+        default="test",
+        help="VinText split to include (off disables VinText).",
+    )
+    parser.add_argument("--ocr-vintext-limit", type=int, default=100, help="VinText crops.")
+    parser.add_argument(
+        "--ocr-icdar-mlt-languages",
+        default="en",
+        help=(
+            "Comma-separated ICDAR-MLT app languages to include "
+            "(latin->en, chinese->zh, japanese->ja; empty disables ICDAR-MLT)."
+        ),
+    )
+    parser.add_argument(
+        "--ocr-icdar-mlt-limit",
+        type=int,
+        default=100,
+        help="ICDAR-MLT crops per language.",
+    )
+    parser.add_argument(
+        "--ocr-mdpbench-languages",
+        default="",
+        help=(
+            "Comma-separated MDPBench languages to include (empty disables "
+            "MDPBench, which is opt-in stress coverage only)."
+        ),
+    )
+    parser.add_argument("--ocr-mdpbench-limit", type=int, default=25, help="Images per language.")
+    parser.add_argument(
+        "--ocr-mdpbench-split",
+        choices=["all", "digital", "photo"],
+        default="all",
+    )
+    parser.add_argument(
+        "--ocr-no-download",
+        action="store_true",
+        help="Use only cached datasets (no network downloads).",
+    )
     parser.add_argument("--clone-repetitions", type=int, default=5)
     parser.add_argument("--stream-clips", type=int, default=5)
     parser.add_argument("--concurrency-levels", type=int, nargs="+", default=[1, 2, 4])
@@ -1285,6 +1670,16 @@ def main() -> None:
     parser.add_argument("--json-output", default=str(REPORT_DIR / "extended.json"))
     parser.add_argument("--markdown-output", default=str(REPORT_DIR / "extended.md"))
     args = parser.parse_args()
+    args.ocr_mdpbench_languages = [
+        lang.strip().lower()
+        for lang in str(args.ocr_mdpbench_languages or "").split(",")
+        if lang.strip()
+    ]
+    args.ocr_icdar_mlt_languages = [
+        lang.strip().lower()
+        for lang in str(args.ocr_icdar_mlt_languages or "").split(",")
+        if lang.strip()
+    ]
 
     try:
         health = httpx.get(f"{args.base_url}/health", timeout=5.0)
