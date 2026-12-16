@@ -7,6 +7,8 @@ Provides deterministic implementations for:
 - BLEU (sentence and corpus level, with brevity penalty)
 - chrF / chrF++ (Character n-gram F-score)
 - Context & Pronoun Match Rate (for context presets)
+- Normalized exact match and CJK-aware normalization (for OCR)
+- Bootstrap confidence intervals (for benchmark reporting)
 
 The local implementations are used unconditionally so results do not change
 depending on whether optional metric packages are installed.
@@ -14,7 +16,9 @@ depending on whether optional metric packages are installed.
 from __future__ import annotations
 
 import math
+import random
 import re
+import statistics
 import unicodedata
 from collections import Counter
 from collections.abc import Sequence
@@ -55,6 +59,82 @@ def normalize_text_for_eval(text: str) -> str:
     text = re.sub(r"[^\w\s\d]", " ", text)
     text = re.sub(r"\s+", " ", text)
     return text.strip()
+
+
+def cjk_normalize(text: str) -> str:
+    """
+    Normalize CJK text by dropping every whitespace character.
+
+    Chinese and Japanese have no word delimiters, so spacing is an artifact of
+    transcription rather than meaning. Vietnamese and Latin-script text must
+    keep their spaces and should use :func:`normalize_text_for_eval` instead.
+    """
+    return "".join(_nfc(text).split())
+
+
+def normalized_exact_match(reference: str, hypothesis: str, cjk: bool = False) -> float:
+    """
+    Return 1.0 when the normalized hypothesis equals the normalized reference.
+
+    ``cjk=True`` compares after :func:`cjk_normalize` (whitespace-free) instead
+    of the default word-based normalization; use it for Chinese/Japanese.
+    """
+    if cjk:
+        ref_norm = cjk_normalize(reference)
+        hyp_norm = cjk_normalize(hypothesis)
+    else:
+        ref_norm = normalize_text_for_eval(reference)
+        hyp_norm = normalize_text_for_eval(hypothesis)
+    if not ref_norm:
+        return 1.0 if not hyp_norm else 0.0
+    return 1.0 if ref_norm == hyp_norm else 0.0
+
+
+def bootstrap_ci(
+    values: Sequence[float],
+    iterations: int = 1000,
+    alpha: float = 0.05,
+    seed: int = 12345,
+) -> dict[str, float | int | None]:
+    """
+    Bootstrap a confidence interval for the mean of ``values``.
+
+    Returns a dict with ``count``, ``mean``, ``ci_low``, ``ci_high`` and
+    ``ci_level`` (e.g. 95.0). The RNG is seeded so reruns are reproducible. With
+    fewer than two values the interval collapses onto the mean.
+    """
+    n = len(values)
+    if n == 0:
+        return {"count": 0, "mean": None, "ci_low": None, "ci_high": None, "ci_level": None}
+
+    mean = statistics.fmean(values)
+    if n == 1:
+        return {
+            "count": 1,
+            "mean": round(mean, 2),
+            "ci_low": round(mean, 2),
+            "ci_high": round(mean, 2),
+            "ci_level": round((1.0 - alpha) * 100.0, 1),
+        }
+
+    rng = random.Random(seed)
+    means: list[float] = []
+    for _ in range(iterations):
+        sample = [values[rng.randrange(n)] for _ in range(n)]
+        means.append(statistics.fmean(sample))
+    means.sort()
+    low_index = int((alpha / 2.0) * iterations)
+    high_index = int((1.0 - alpha / 2.0) * iterations) - 1
+    low_index = max(0, min(iterations - 1, low_index))
+    high_index = max(0, min(iterations - 1, high_index))
+
+    return {
+        "count": n,
+        "mean": round(mean, 2),
+        "ci_low": round(means[low_index], 2),
+        "ci_high": round(means[high_index], 2),
+        "ci_level": round((1.0 - alpha) * 100.0, 1),
+    }
 
 
 def _contains_keyword(text: str, keyword: str) -> bool:
@@ -102,6 +182,116 @@ def calculate_cer(reference: str, hypothesis: str, normalize: bool = True) -> fl
 
     distance = _levenshtein_distance(ref_chars, hyp_chars)
     return float(distance / len(ref_chars))
+
+
+def calculate_cer_counts(
+    reference: str,
+    hypothesis: str,
+    normalize: bool = True,
+) -> tuple[int, int]:
+    """
+    Return ``(edits, ref_chars)`` for CER so a corpus-level (micro) rate can be
+    aggregated as ``sum(edits) / sum(ref_chars)``.
+
+    The macro average of per-case CER is dominated by short references: one
+    long insertion on a 3-character reference can exceed 1000%. Micro-CER
+    weights every reference character equally and stays bounded in practice.
+    """
+    if normalize:
+        ref_chars = list(normalize_text_for_eval(reference))
+        hyp_chars = list(normalize_text_for_eval(hypothesis))
+    else:
+        ref_chars = list(reference.strip())
+        hyp_chars = list(hypothesis.strip())
+
+    if not ref_chars:
+        return (0 if not hyp_chars else 1), 0
+
+    distance = _levenshtein_distance(ref_chars, hyp_chars)
+    return distance, len(ref_chars)
+
+
+def strip_diacritics(text: str) -> str:
+    """Drop Latin combining marks and fold Vietnamese ``đ/Đ`` to ``d/D``."""
+    decomposed = unicodedata.normalize("NFD", _nfc(text))
+    without_marks = "".join(
+        char for char in decomposed if unicodedata.category(char) != "Mn"
+    )
+    return without_marks.replace("đ", "d").replace("Đ", "D")
+
+
+def diacritic_only_difference(reference: str, hypothesis: str) -> bool:
+    """
+    True when the normalized texts differ only by diacritics (e.g. ``CHỖ`` vs
+    ``CHO``). Useful for Vietnamese, where accent marks are often the only
+    transcription error.
+    """
+    ref_norm = normalize_text_for_eval(reference)
+    hyp_norm = normalize_text_for_eval(hypothesis)
+    if ref_norm == hyp_norm:
+        return False
+    return strip_diacritics(ref_norm) == strip_diacritics(hyp_norm)
+
+
+def _percentile(sorted_values: Sequence[float], fraction: float) -> float:
+    if not sorted_values:
+        return 0.0
+    index = int(fraction * (len(sorted_values) - 1))
+    return sorted_values[max(0, min(len(sorted_values) - 1, index))]
+
+
+def bootstrap_ratio_ci(
+    numerators: Sequence[int],
+    denominators: Sequence[int],
+    iterations: int = 1000,
+    alpha: float = 0.05,
+    seed: int = 12345,
+) -> dict[str, float | int | None]:
+    """
+    Bootstrap a confidence interval for a ratio ``sum(numerators)/sum(denominators)``.
+
+    Used for micro-CER: each case contributes ``(edits, ref_chars)`` and a
+    bootstrap resample sums both before dividing. Returns the same shape as
+    :func:`bootstrap_ci` with the ratio expressed in percent.
+    """
+    if len(numerators) != len(denominators):
+        raise ValueError("numerators and denominators must have the same length")
+    n = len(numerators)
+    if n == 0:
+        return {"count": 0, "mean": None, "ci_low": None, "ci_high": None, "ci_level": None}
+    total_denominator = sum(denominators)
+    if total_denominator == 0:
+        return {"count": n, "mean": 0.0, "ci_low": 0.0, "ci_high": 0.0,
+                "ci_level": round((1.0 - alpha) * 100.0, 1)}
+
+    ratio = sum(numerators) / total_denominator * 100.0
+    if n == 1:
+        return {
+            "count": 1,
+            "mean": round(ratio, 2),
+            "ci_low": round(ratio, 2),
+            "ci_high": round(ratio, 2),
+            "ci_level": round((1.0 - alpha) * 100.0, 1),
+        }
+
+    rng = random.Random(seed)
+    ratios: list[float] = []
+    for _ in range(iterations):
+        sampled_edits = 0
+        sampled_chars = 0
+        for _ in range(n):
+            index = rng.randrange(n)
+            sampled_edits += numerators[index]
+            sampled_chars += denominators[index]
+        ratios.append(sampled_edits / sampled_chars * 100.0 if sampled_chars else 0.0)
+    ratios.sort()
+    return {
+        "count": n,
+        "mean": round(ratio, 2),
+        "ci_low": round(_percentile(ratios, alpha / 2.0), 2),
+        "ci_high": round(_percentile(ratios, 1.0 - alpha / 2.0), 2),
+        "ci_level": round((1.0 - alpha) * 100.0, 1),
+    }
 
 
 def _extract_ngrams(tokens: list[str], n: int) -> Counter[tuple[str, ...]]:

@@ -5,20 +5,29 @@ Handles fetching, caching, and serving:
 1. FLORES-200 En-Vi translation pairs (academic MT gold standard)
 2. FLEURS Vietnamese speech samples (ASR/TTS gold standard)
 3. Context presets: curated cases plus online En-Vi corpora
+4. OCR datasets: VinText (Vietnamese scene text), ICDAR 2019 MLT
+   (multilingual scene text) and MDPBench (document pages, stress-only)
+5. Bilingual image OCR + translation datasets (en-vi and vi-en manifests)
 """
 from __future__ import annotations
 
 import csv
+import http.cookiejar
 import io
 import json
 import logging
+import random
 import re
 import tarfile
 import unicodedata
+import urllib.parse
 import urllib.request
 import zipfile
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 logger = logging.getLogger(__name__)
 
@@ -765,6 +774,635 @@ def _select_online_context(
     return selected
 
 
+MDPBENCH_REPO_ID = "Delores-Lin/MDPBench"
+MDPBENCH_JSON_URL = f"https://huggingface.co/datasets/{MDPBENCH_REPO_ID}/resolve/main/MDPBench_public.json"
+MDPBENCH_IMAGE_URL_TEMPLATE = (
+    f"https://huggingface.co/datasets/{MDPBENCH_REPO_ID}/resolve/main/MDPBench_img_public/{{name}}"
+)
+MDPBENCH_LICENSE = "Apache-2.0"
+MDPBENCH_JSON_FILENAME = "MDPBench_public.json"
+MDPBENCH_IMAGE_DIRNAME = "MDPBench_img_public"
+
+# MDPBench language names / filename prefixes -> short codes used by the app.
+MDPBENCH_LANGUAGE_MAP = {
+    "simplified chinese": "zh",
+    "traditional chinese": "zh_t",
+    "english": "en",
+    "japanese": "ja",
+    "vietnamese": "vi",
+    "korean": "ko",
+    "french": "fr",
+    "german": "de",
+    "spanish": "es",
+    "portuguese": "pt",
+    "russian": "ru",
+    "italian": "it",
+    "arabic": "ar",
+    "hindi": "hi",
+    "indonesian": "id",
+    "thai": "th",
+    "dutch": "nl",
+}
+MDPBENCH_FILENAME_PREFIX_MAP = {
+    "zh": "zh",
+    "zh-cht": "zh_t",
+    "en": "en",
+    "ja": "ja",
+    "jp": "ja",
+}
+
+# Categories whose ``text`` field is plain reading-order text for OCR scoring.
+_MDPBENCH_TEXT_CATEGORIES = frozenset(
+    {
+        "text_block",
+        "title",
+        "code_txt",
+        "code_txt_caption",
+        "reference",
+        "equation_isolated",
+        "equation_caption",
+        "figure_caption",
+        "figure_footnote",
+        "table_caption",
+        "table_footnote",
+        "code_algorithm",
+        "code_algorithm_caption",
+        "header",
+        "footer",
+        "page_footnote",
+        "page_number",
+    }
+)
+
+
+def _mdpbench_language_and_split(page_info: dict[str, Any]) -> tuple[str, str]:
+    """Return ``(app_language_code, split)`` where split is ``digital`` or ``photo``."""
+    image_path = str(page_info.get("image_path") or "")
+    language_name = (
+        str(page_info.get("page_attribute", {}).get("language") or "").strip().lower()
+    )
+    language = MDPBENCH_LANGUAGE_MAP.get(language_name, "")
+
+    stem = image_path.rsplit(".", 1)[0]
+    parts = [part for part in stem.split("_") if part]
+    if not language:
+        prefix = parts[0].lower() if parts else ""
+        language = MDPBENCH_FILENAME_PREFIX_MAP.get(prefix, prefix or "unknown")
+
+    split = "digital" if len(parts) == 3 else "photo"
+    return language, split
+
+
+def _mdpbench_reference_text(answer: dict[str, Any]) -> str:
+    """Join text detections in reading order into a single flat OCR reference."""
+    dets = answer.get("layout_dets") or []
+    text_dets = [
+        det
+        for det in dets
+        if det.get("text")
+        and str(det.get("category_type") or "") in _MDPBENCH_TEXT_CATEGORIES
+    ]
+    text_dets.sort(key=lambda det: (det.get("order") if det.get("order") is not None else 1 << 30))
+    return "\n".join(str(det["text"]).strip() for det in text_dets if str(det["text"]).strip())
+
+
+def _mdpbench_download_image(image_dir: Path, image_name: str) -> Path:
+    target = image_dir / image_name
+    if target.exists():
+        return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    url = MDPBENCH_IMAGE_URL_TEMPLATE.format(name=urllib.parse.quote(image_name))
+    target.write_bytes(_download_bytes(url, timeout=180))
+    return target
+
+
+def get_mdpbench_samples(
+    languages: Sequence[str] | None = None,
+    split: str = "all",
+    limit: int = 25,
+    cache_dir: Path | None = None,
+    allow_download: bool = True,
+    download_images: bool = True,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    Load MDPBench OCR samples (document images + reading-order reference text).
+
+    ``limit`` is the maximum number of images **per language**. ``split`` is one
+    of ``all``, ``digital`` or ``photo``. When ``languages`` is ``None`` every
+    MDPBench language is kept. ``allow_download=False`` restricts the loader to
+    already-cached JSON and images.
+
+    Returns ``(samples, metadata)`` where each sample has ``id``,
+    ``image_path``, ``source_language``, ``ref_text``, ``split``,
+    ``mdpbench_language`` and ``block_count``.
+    """
+    cache_dir = cache_dir or DEFAULT_CACHE_DIR / "mdpbench"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    json_path = cache_dir / MDPBENCH_JSON_FILENAME
+    image_dir = cache_dir / MDPBENCH_IMAGE_DIRNAME
+    wanted_languages = {lang.strip().lower() for lang in languages} if languages else None
+
+    metadata: dict[str, Any] = {
+        "source": "cache" if json_path.exists() else "download",
+        "json_file": str(json_path),
+        "image_dir": str(image_dir),
+        "dataset": f"MDPBench public ({MDPBENCH_REPO_ID})",
+        "license": MDPBENCH_LICENSE,
+        "url": MDPBENCH_JSON_URL,
+        "requested_limit_per_language": limit,
+        "requested_languages": sorted(wanted_languages) if wanted_languages else "all",
+        "requested_split": split,
+    }
+
+    if split not in {"all", "digital", "photo"}:
+        raise ValueError(f"split must be one of all/digital/photo, got {split!r}")
+
+    if not json_path.exists():
+        if not allow_download:
+            metadata.update({"returned_samples": 0, "available_samples": 0, "error": "JSON not cached"})
+            return [], metadata
+        try:
+            json_path.write_bytes(_download_bytes(MDPBENCH_JSON_URL, timeout=300))
+        except Exception as exc:  # noqa: BLE001 - network failures are reported, not raised
+            logger.warning("Failed to download MDPBench JSON: %s", exc)
+            metadata.update({"returned_samples": 0, "available_samples": 0, "error": str(exc)})
+            return [], metadata
+
+    try:
+        records = _read_json(json_path)
+    except Exception as exc:  # noqa: BLE001
+        metadata.update({"returned_samples": 0, "available_samples": 0, "error": str(exc)})
+        return [], metadata
+    if not isinstance(records, list):
+        metadata.update({"returned_samples": 0, "available_samples": 0, "error": "unexpected JSON shape"})
+        return [], metadata
+
+    per_language_counts: dict[str, int] = {}
+    samples: list[dict[str, Any]] = []
+    available = 0
+
+    for record in records:
+        page_info = record.get("page_info") or {}
+        image_name = str(page_info.get("image_path") or "")
+        if not image_name:
+            continue
+        language, record_split = _mdpbench_language_and_split(page_info)
+        if split != "all" and record_split != split:
+            continue
+        if wanted_languages is not None and language not in wanted_languages:
+            continue
+        available += 1
+        if per_language_counts.get(language, 0) >= limit:
+            continue
+
+        image_path = image_dir / image_name
+        if not image_path.exists():
+            if not (allow_download and download_images):
+                continue
+            try:
+                image_path = _mdpbench_download_image(image_dir, image_name)
+            except Exception as exc:  # noqa: BLE001 - skip images that fail to download
+                logger.warning("Failed to download MDPBench image %s: %s", image_name, exc)
+                continue
+
+        ref_text = _mdpbench_reference_text(record)
+        if not ref_text.strip():
+            continue
+
+        text_dets = [
+            det
+            for det in record.get("layout_dets") or []
+            if det.get("text") and str(det.get("category_type") or "") in _MDPBENCH_TEXT_CATEGORIES
+        ]
+        samples.append(
+            {
+                "id": image_name.rsplit(".", 1)[0],
+                "image_path": str(image_path),
+                "source_language": language,
+                "mdpbench_language": language,
+                "ref_text": ref_text,
+                "split": record_split,
+                "block_count": len(text_dets),
+            }
+        )
+        per_language_counts[language] = per_language_counts.get(language, 0) + 1
+
+    metadata.update(
+        {
+            "returned_samples": len(samples),
+            "available_samples": available,
+            "per_language": per_language_counts,
+            "meets_requirement": len(samples) >= MIN_EVAL_SAMPLES,
+        }
+    )
+    return samples, metadata
+
+
+# ── VinText (Vietnamese scene text, line-level) ────────────────────────────
+VINTEXT_GDRIVE_ID = "1UUQhNvzgpZy7zXBFQp0Qox-BBjunZ0ml"
+VINTEXT_URL = f"https://drive.google.com/uc?export=download&id={VINTEXT_GDRIVE_ID}"
+VINTEXT_LICENSE = "AGPL-3.0 (research/educational use; cite Nguyen et al., CVPR 2021)"
+VINTEXT_ZIP_FILENAME = "vintext_original.zip"
+VINTEXT_LABEL_DIRNAME = "vietnamese"
+VINTEXT_IMAGE_DIRS = {
+    "train": "train_images",
+    "val": "test_image",
+    "test": "unseen_test_images",
+}
+VINTEXT_MIN_TEXT_CHARS = 2
+VINTEXT_MIN_BOX_SIDE_PX = 8
+VINTEXT_MAX_CROP_CHARS = 80
+
+
+def _download_drive_file(file_id: str, timeout: int = 300) -> bytes:
+    """Download a public Google Drive file, following the large-file confirm form."""
+    opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    url = f"https://drive.google.com/uc?export=download&id={urllib.parse.quote(file_id)}"
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with opener.open(request, timeout=timeout) as response:
+        html = response.read()
+
+    if html[:4] == b"PK\x03\x04":
+        return html
+
+    form_action = re.search(r'action="([^"]+)"', html.decode("utf-8", "ignore"))
+    if form_action is None:
+        raise ValueError("Google Drive returned neither a zip payload nor a confirm form")
+    inputs = dict(re.findall(r'name="([^"]+)"\s+value="([^"]*)"', html.decode("utf-8", "ignore")))
+    confirm_url = form_action.group(1) + "?" + urllib.parse.urlencode(inputs)
+    request = urllib.request.Request(confirm_url, headers={"User-Agent": USER_AGENT})
+    with opener.open(request, timeout=timeout) as response:
+        return response.read()
+
+
+def _vintext_label_id(filename: str) -> int | None:
+    match = re.search(r"(\d+)", Path(filename).name)
+    return int(match.group(1)) if match else None
+
+
+def _parse_vintext_label(text: str) -> list[dict[str, Any]]:
+    """Parse ``x1,y1,...,x4,y4,transcript`` lines into annotated crop records."""
+    records: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        parts = line.split(",")
+        if len(parts) < 9:
+            continue
+        try:
+            coords = [float(value) for value in parts[:8]]
+        except ValueError:
+            continue
+        transcript = ",".join(parts[8:]).strip()
+        records.append(
+            {
+                "quad": coords,
+                "text": transcript,
+                "bbox": (
+                    min(coords[0::2]),
+                    min(coords[1::2]),
+                    max(coords[0::2]),
+                    max(coords[1::2]),
+                ),
+            }
+        )
+    return records
+
+
+def _is_vintext_crop_usable(record: dict[str, Any]) -> bool:
+    text = str(record.get("text") or "")
+    if "#" in text:
+        return False
+    if len(text.strip()) < VINTEXT_MIN_TEXT_CHARS:
+        return False
+    if len(text) > VINTEXT_MAX_CROP_CHARS:
+        return False
+    x0, y0, x1, y1 = record["bbox"]
+    return (x1 - x0) >= VINTEXT_MIN_BOX_SIDE_PX and (y1 - y0) >= VINTEXT_MIN_BOX_SIDE_PX
+
+
+def _crop_vintext_instance(
+    image_bytes: bytes,
+    record: dict[str, Any],
+    output_path: Path,
+) -> None:
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(io.BytesIO(image_bytes)) as image:
+        width, height = image.size
+        x0 = max(0, min(width - 1, int(round(record["bbox"][0]))))
+        y0 = max(0, min(height - 1, int(round(record["bbox"][1]))))
+        x1 = max(x0 + 1, min(width, int(round(record["bbox"][2]))))
+        y1 = max(y0 + 1, min(height, int(round(record["bbox"][3]))))
+        image.convert("RGB").crop((x0, y0, x1, y1)).save(output_path)
+
+
+def get_vintext_samples(
+    split: str = "test",
+    limit: int = 100,
+    cache_dir: Path | None = None,
+    allow_download: bool = True,
+    seed: int = 42,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    Load VinText Vietnamese scene-text crops with ground-truth transcripts.
+
+    Each VinText text instance is cropped using its quadrilateral bounding box
+    and saved as a standalone image, because ``POST /api/ocr`` reads a cropped
+    region rather than detecting arbitrary text lines in a full scene.
+    ``split`` is one of ``train`` (1,200 images), ``val`` (300 images) or
+    ``test`` (the unseen 500-image split). ``limit`` caps the number of crops.
+
+    Returns ``(samples, metadata)`` where each sample has ``id``,
+    ``image_path``, ``source_language`` (``vi``), ``ref_text``, ``split`` and
+    ``bbox``.
+    """
+    cache_dir = cache_dir or DEFAULT_CACHE_DIR / "vintext"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = cache_dir / VINTEXT_ZIP_FILENAME
+    crop_dir = cache_dir / "crops"
+    metadata: dict[str, Any] = {
+        "source": "cache" if zip_path.exists() else "download",
+        "zip_file": str(zip_path),
+        "crop_dir": str(crop_dir),
+        "dataset": "VinText (VinAIResearch/dict-guided)",
+        "license": VINTEXT_LICENSE,
+        "url": VINTEXT_URL,
+        "requested_split": split,
+        "requested_limit": limit,
+    }
+
+    if split not in VINTEXT_IMAGE_DIRS:
+        raise ValueError(f"split must be one of {sorted(VINTEXT_IMAGE_DIRS)}, got {split!r}")
+
+    if not zip_path.exists():
+        if not allow_download:
+            metadata.update({"returned_samples": 0, "available_samples": 0, "error": "zip not cached"})
+            return [], metadata
+        try:
+            zip_path.write_bytes(_download_drive_file(VINTEXT_GDRIVE_ID))
+        except Exception as exc:  # noqa: BLE001 - network failures are reported, not raised
+            logger.warning("Failed to download VinText: %s", exc)
+            metadata.update({"returned_samples": 0, "available_samples": 0, "error": str(exc)})
+            return [], metadata
+
+    image_dir = VINTEXT_IMAGE_DIRS[split]
+    image_prefix = f"{VINTEXT_LABEL_DIRNAME}/{image_dir}/"
+    label_prefix = f"{VINTEXT_LABEL_DIRNAME}/labels/"
+    instances: list[dict[str, Any]] = []
+    available = 0
+
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            image_names = {
+                _vintext_label_id(name): name
+                for name in archive.namelist()
+                if name.startswith(image_prefix) and name.lower().endswith((".jpg", ".jpeg", ".png"))
+            }
+            label_names = {
+                _vintext_label_id(name): name
+                for name in archive.namelist()
+                if name.startswith(label_prefix) and name.endswith(".txt")
+            }
+            for image_id in sorted(image_names):
+                label_name = label_names.get(image_id)
+                if label_name is None:
+                    continue
+                records = _parse_vintext_label(archive.read(label_name).decode("utf-8", "ignore"))
+                for index, record in enumerate(records):
+                    if not _is_vintext_crop_usable(record):
+                        continue
+                    available += 1
+                    instances.append(
+                        {
+                            "id": f"vintext_{split}_{image_id:04d}_{index:03d}",
+                            "image_name": image_names[image_id],
+                            "image_id": image_id,
+                            "record": record,
+                            "split": split,
+                        }
+                    )
+    except Exception as exc:  # noqa: BLE001 - corrupted archives are reported
+        metadata.update({"returned_samples": 0, "available_samples": 0, "error": str(exc)})
+        return [], metadata
+
+    rng = random.Random(seed)
+    rng.shuffle(instances)
+    selected = instances[:limit]
+    samples: list[dict[str, Any]] = []
+
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            for instance in selected:
+                crop_path = crop_dir / f"{instance['id']}.png"
+                if not crop_path.exists():
+                    _crop_vintext_instance(
+                        archive.read(instance["image_name"]),
+                        instance["record"],
+                        crop_path,
+                    )
+                samples.append(
+                    {
+                        "id": instance["id"],
+                        "image_path": str(crop_path),
+                        "source_language": "vi",
+                        "ref_text": instance["record"]["text"],
+                        "split": instance["split"],
+                        "bbox": list(instance["record"]["bbox"]),
+                    }
+                )
+    except Exception as exc:  # noqa: BLE001
+        metadata.update({"returned_samples": len(samples), "available_samples": available, "error": str(exc)})
+        return samples, metadata
+
+    metadata.update(
+        {
+            "returned_samples": len(samples),
+            "available_samples": available,
+            "per_split": {split: len(samples)},
+            "meets_requirement": len(samples) >= MIN_EVAL_SAMPLES,
+        }
+    )
+    return samples, metadata
+
+
+# ── ICDAR 2019 MLT (Multilingual scene text, line-level) ────────────────────
+ICDAR_MLT_REPO_ID = "Yesianrohn/MLT2019"
+ICDAR_MLT_URL_TEMPLATE = (
+    "https://huggingface.co/datasets/{repo}/resolve/main/{script}/data.mdb"
+)
+ICDAR_MLT_LICENSE = "Research-only (ICDAR 2019 RRC-MLT; redistribution restricted)"
+ICDAR_MLT_SCRIPT_MAP = {
+    "latin": ("en", "Latin"),
+    "chinese": ("zh", "Chinese"),
+    "japanese": ("ja", "Japanese"),
+}
+ICDAR_MLT_LANGUAGE_TO_SCRIPT = {
+    language: script for script, (language, _) in ICDAR_MLT_SCRIPT_MAP.items()
+}
+ICDAR_MLT_MIN_TEXT_CHARS = 2
+ICDAR_MLT_MAX_TEXT_CHARS = 80
+
+
+def _ensure_icdar_mlt_script(
+    script: str,
+    cache_dir: Path,
+    allow_download: bool,
+) -> tuple[Path | None, str | None, bool]:
+    """Return ``(lmdb_path, error, downloaded)`` for one script LMDB."""
+    script_dir = cache_dir / script
+    mdb_path = script_dir / "data.mdb"
+    if mdb_path.exists():
+        return mdb_path, None, False
+    if not allow_download:
+        return None, f"{script} LMDB not cached", False
+    try:
+        import lmdb  # noqa: F401, PLC0415 - optional dependency only needed for MLT
+    except ImportError:
+        return None, "lmdb Python package is not installed", False
+    script_name = ICDAR_MLT_SCRIPT_MAP[script][1]
+    url = ICDAR_MLT_URL_TEMPLATE.format(repo=ICDAR_MLT_REPO_ID, script=script_name)
+    try:
+        script_dir.mkdir(parents=True, exist_ok=True)
+        mdb_path.write_bytes(_download_bytes(url, timeout=600))
+    except Exception as exc:  # noqa: BLE001 - network failures are reported
+        logger.warning("Failed to download ICDAR-MLT %s LMDB: %s", script, exc)
+        return None, str(exc), False
+    return mdb_path, None, True
+
+
+def _iter_icdar_mlt_index(mdb_path: Path):
+    """Yield ``(key_suffix, label_text)`` for every labelled image in one MLT LMDB."""
+    import lmdb  # noqa: PLC0415 - optional dependency
+
+    env = lmdb.open(str(mdb_path), subdir=False, readonly=True, lock=False, max_readers=1, readahead=False)
+    try:
+        with env.begin() as txn:
+            for key in txn.cursor().iternext(keys=True, values=False):
+                if not key.startswith(b"image-"):
+                    continue
+                suffix = key.split(b"-", 1)[1]
+                label_bytes = txn.get(b"label-" + suffix)
+                if label_bytes is None:
+                    continue
+                yield suffix.decode("ascii"), label_bytes.decode("utf-8", "ignore").strip()
+    finally:
+        env.close()
+
+
+def _read_icdar_mlt_image(mdb_path: Path, suffix: str) -> bytes | None:
+    """Read one image payload from an MLT LMDB by key suffix."""
+    import lmdb  # noqa: PLC0415 - optional dependency
+
+    env = lmdb.open(str(mdb_path), subdir=False, readonly=True, lock=False, max_readers=1, readahead=False)
+    try:
+        with env.begin() as txn:
+            return txn.get(f"image-{suffix}".encode("ascii"))
+    finally:
+        env.close()
+
+
+def get_icdar_mlt_samples(
+    languages: Sequence[str] | None = None,
+    limit: int = 100,
+    cache_dir: Path | None = None,
+    allow_download: bool = True,
+    seed: int = 42,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    Load ICDAR 2019 MLT line-level scene-text crops.
+
+    ``languages`` accepts app language codes (``en``, ``zh``, ``ja``) and maps
+    them to the dataset's Latin/Chinese/Japanese LMDB files. ``limit`` is the
+    maximum number of crops **per language**. Images are decoded from the LMDB
+    and written as PNG crops next to the cache so ``POST /api/ocr`` can read
+    them like any uploaded photo.
+    """
+    cache_dir = cache_dir or DEFAULT_CACHE_DIR / "icdar_mlt"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    crop_dir = cache_dir / "crops"
+    wanted_languages = {str(lang).strip().lower() for lang in languages} if languages else None
+    if wanted_languages is None:
+        wanted_scripts = set(ICDAR_MLT_SCRIPT_MAP)
+    else:
+        wanted_scripts = {
+            ICDAR_MLT_LANGUAGE_TO_SCRIPT[lang]
+            for lang in wanted_languages
+            if lang in ICDAR_MLT_LANGUAGE_TO_SCRIPT
+        }
+    metadata: dict[str, Any] = {
+        "source": "cache",
+        "cache_dir": str(cache_dir),
+        "crop_dir": str(crop_dir),
+        "dataset": f"ICDAR 2019 MLT ({ICDAR_MLT_REPO_ID})",
+        "license": ICDAR_MLT_LICENSE,
+        "requested_languages": sorted(wanted_languages) if wanted_languages is not None else "all",
+        "requested_limit_per_language": limit,
+    }
+
+    samples: list[dict[str, Any]] = []
+    available_per_language: dict[str, int] = {}
+    errors: list[str] = []
+    sources: set[str] = set()
+
+    for script in sorted(wanted_scripts):
+        language = ICDAR_MLT_SCRIPT_MAP[script][0]
+        mdb_path, error, downloaded = _ensure_icdar_mlt_script(script, cache_dir, allow_download)
+        if error or mdb_path is None:
+            errors.append(f"{script}: {error}")
+            continue
+        sources.add("download" if downloaded else "cache")
+
+        available = 0
+        kept: list[dict[str, Any]] = []
+        try:
+            for suffix, text in _iter_icdar_mlt_index(mdb_path):
+                if len(text) < ICDAR_MLT_MIN_TEXT_CHARS or len(text) > ICDAR_MLT_MAX_TEXT_CHARS:
+                    continue
+                available += 1
+                kept.append({"suffix": suffix, "text": text})
+        except Exception as exc:  # noqa: BLE001 - corrupted LMDBs are reported
+            errors.append(f"{script}: {exc}")
+            continue
+
+        available_per_language[language] = available
+        rng = random.Random(seed)
+        rng.shuffle(kept)
+        for entry in kept[:limit]:
+            sample_id = f"icdar_mlt_{language}_{entry['suffix']}"
+            crop_path = crop_dir / f"{sample_id}.png"
+            if not crop_path.exists():
+                image_bytes = _read_icdar_mlt_image(mdb_path, entry["suffix"])
+                if image_bytes is None:
+                    continue
+                crop_dir.mkdir(parents=True, exist_ok=True)
+                with Image.open(io.BytesIO(image_bytes)) as image:
+                    image.convert("RGB").save(crop_path)
+            samples.append(
+                {
+                    "id": sample_id,
+                    "image_path": str(crop_path),
+                    "source_language": language,
+                    "ref_text": entry["text"],
+                    "split": script,
+                }
+            )
+
+    metadata.update(
+        {
+            "source": "+".join(sorted(sources)) if sources else "missing",
+            "returned_samples": len(samples),
+            "available_samples": sum(available_per_language.values()),
+            "available_per_language": available_per_language,
+            "per_language": {
+                language: sum(1 for sample in samples if sample["source_language"] == language)
+                for language in sorted({sample["source_language"] for sample in samples})
+            },
+            "meets_requirement": len(samples) >= MIN_EVAL_SAMPLES,
+        }
+    )
+    if errors:
+        metadata["error"] = "; ".join(errors)
+    return samples, metadata
+
+
 def get_context_dataset(
     limit: int = MIN_EVAL_SAMPLES,
     cache_dir: Path | None = None,
@@ -890,3 +1528,242 @@ def get_vivos_samples(
 ) -> list[dict[str, Any]]:
     """Deprecated alias for :func:`get_asr_samples`."""
     return get_asr_samples(limit=limit, workspace_root=workspace_root)
+
+
+# ── Bilingual image OCR + translation datasets (en-vi / vi-en) ──────────────
+IMAGE_PAIR_DATASETS: dict[str, dict[str, str]] = {
+    "en-vi": {
+        "dataset": "Bilingual image OCR + translation (en -> vi)",
+        "source_language": "en",
+        "target_language": "vi",
+    },
+    "vi-en": {
+        "dataset": "Bilingual image OCR + translation (vi -> en)",
+        "source_language": "vi",
+        "target_language": "en",
+    },
+}
+IMAGE_PAIR_REQUIRED_FIELDS = (
+    "id",
+    "image",
+    "source_language",
+    "target_language",
+    "expected_ocr",
+    "expected_translation",
+)
+IMAGE_PAIR_LICENSE = "not specified in dataset manifest"
+
+
+def _safe_extract_zip(archive_path: Path, destination: Path) -> None:
+    """Extract a zip archive while rejecting path-traversal members."""
+    destination.mkdir(parents=True, exist_ok=True)
+    resolved_destination = destination.resolve()
+    with zipfile.ZipFile(archive_path) as archive:
+        for member in archive.infolist():
+            target = (destination / member.filename).resolve()
+            if not target.is_relative_to(resolved_destination):
+                raise ValueError(
+                    f"Refusing to extract {member.filename!r}: escapes {destination}"
+                )
+        archive.extractall(destination)
+
+
+def _find_image_pair_manifest(
+    name: str,
+    cache_dir: Path,
+) -> tuple[Path, str] | None:
+    """Locate the manifest for a pair dataset in extracted dirs or cached zips."""
+    if not cache_dir.exists():
+        return None
+
+    dir_candidates = [
+        path
+        for path in sorted(cache_dir.iterdir())
+        if path.is_dir() and path.name.startswith(f"{name}-")
+    ]
+    dir_candidates.append(cache_dir / name)
+    for candidate in dir_candidates:
+        for manifest in (
+            candidate / name / f"{name}.json",
+            candidate / f"{name}.json",
+        ):
+            if manifest.is_file():
+                return manifest, "cache"
+
+    for archive_path in sorted(cache_dir.glob(f"{name}-*.zip")):
+        extracted_dir = cache_dir / archive_path.stem
+        try:
+            if not extracted_dir.exists():
+                _safe_extract_zip(archive_path, extracted_dir)
+        except Exception as exc:  # noqa: BLE001 - try the next archive
+            logger.warning("Failed extracting %s: %s", archive_path, exc)
+            continue
+        for manifest in (
+            extracted_dir / name / f"{name}.json",
+            extracted_dir / f"{name}.json",
+        ):
+            if manifest.is_file():
+                return manifest, "cache_zip_extracted"
+
+    return None
+
+
+def _resolve_image_pair_path(
+    manifest_dir: Path,
+    dataset_root: Path,
+    image_ref: str,
+) -> tuple[Path | None, bool]:
+    """Resolve a manifest image path; return ``(path, used_extension_fallback)``."""
+    relative = Path(image_ref)
+    candidates = [
+        manifest_dir / relative,
+        dataset_root / relative,
+        manifest_dir / relative.name,
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate, False
+    suffix = relative.suffix.lower()
+    alternatives = (
+        (".jpg", ".jpeg")
+        if suffix == ".webp"
+        else (".webp",)
+        if suffix in {".jpg", ".jpeg"}
+        else ()
+    )
+    for candidate in candidates:
+        for alternative in alternatives:
+            fallback = candidate.with_suffix(alternative)
+            if fallback.is_file():
+                return fallback, True
+    return None, False
+
+
+def get_image_pair_samples(
+    name: str,
+    limit: int | None = None,
+    cache_dir: Path | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """
+    Load a bilingual image OCR + translation dataset from its JSON manifest.
+
+    Supports both an extracted cache directory (``<name>-*/<name>/<name>.json``)
+    and a cached zip archive (extracted on first use). Each sample carries the
+    manifest fields ``expected_ocr`` and ``expected_translation`` plus the
+    resolved ``image_path``. Raises ``ValueError`` when the manifest is missing,
+    malformed, has duplicate ids, or references an image that cannot be found.
+    """
+    if name not in IMAGE_PAIR_DATASETS:
+        raise ValueError(
+            f"Unknown image pair dataset {name!r}; expected one of "
+            f"{sorted(IMAGE_PAIR_DATASETS)}"
+        )
+    spec = IMAGE_PAIR_DATASETS[name]
+    cache_dir = cache_dir or DEFAULT_CACHE_DIR
+    located = _find_image_pair_manifest(name, cache_dir)
+    if located is None:
+        raise ValueError(
+            f"Image pair dataset {name!r} not found under {cache_dir} "
+            f"(expected {name}-*/{name}/{name}.json or {name}-*.zip)"
+        )
+    manifest_path, source = located
+    manifest_dir = manifest_path.parent
+    dataset_root = manifest_dir.parent
+
+    try:
+        raw_manifest = _read_json(manifest_path)
+    except Exception as exc:  # noqa: BLE001 - surface manifest parse errors clearly
+        raise ValueError(f"Could not read manifest {manifest_path}: {exc}") from exc
+    if not isinstance(raw_manifest, list):
+        raise ValueError(
+            f"Manifest {manifest_path} must contain a JSON list, got "
+            f"{type(raw_manifest).__name__}"
+        )
+
+    samples: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    extension_fallbacks: list[str] = []
+    review_statuses: dict[str, int] = {}
+
+    for index, entry in enumerate(raw_manifest):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Manifest entry #{index} in {manifest_path} is not an object")
+        missing_fields = [
+            field for field in IMAGE_PAIR_REQUIRED_FIELDS if field not in entry
+        ]
+        if missing_fields:
+            raise ValueError(
+                f"Manifest entry #{index} in {manifest_path} is missing fields: "
+                f"{missing_fields}"
+            )
+        sample_id = str(entry["id"]).strip()
+        if not sample_id:
+            raise ValueError(f"Manifest entry #{index} in {manifest_path} has an empty id")
+        if sample_id in seen_ids:
+            raise ValueError(f"Duplicate sample id {sample_id!r} in {manifest_path}")
+        seen_ids.add(sample_id)
+        for field in ("image", "source_language", "target_language", "expected_ocr", "expected_translation"):
+            if not isinstance(entry[field], str) or not entry[field].strip():
+                raise ValueError(
+                    f"Manifest entry {sample_id!r} in {manifest_path} has an empty "
+                    f"or non-string {field!r}"
+                )
+
+        image_ref = entry["image"].strip()
+        image_path, used_fallback = _resolve_image_pair_path(
+            manifest_dir,
+            dataset_root,
+            image_ref,
+        )
+        if image_path is None:
+            raise ValueError(
+                f"Image for sample {sample_id!r} not found: {image_ref!r} "
+                f"(manifest {manifest_path})"
+            )
+        if used_fallback:
+            extension_fallbacks.append(sample_id)
+
+        review_status = str(entry.get("review_status", "unknown"))
+        review_statuses[review_status] = review_statuses.get(review_status, 0) + 1
+        samples.append(
+            {
+                "id": sample_id,
+                "image_path": str(image_path.resolve()),
+                "source_language": entry["source_language"].strip(),
+                "target_language": entry["target_language"].strip(),
+                "expected_ocr": entry["expected_ocr"].strip(),
+                "expected_translation": entry["expected_translation"].strip(),
+                "review_status": review_status,
+                "dataset": name,
+            }
+        )
+
+    available_samples = len(samples)
+    if limit is not None and limit > 0:
+        samples = samples[:limit]
+
+    warnings: list[str] = []
+    draft_samples = review_statuses.get("draft", 0)
+    if draft_samples:
+        warnings.append(
+            f"{draft_samples}/{available_samples} references are marked "
+            "review_status=draft and have not been human-reviewed."
+        )
+
+    metadata: dict[str, Any] = {
+        "dataset": spec["dataset"],
+        "name": name,
+        "source": source,
+        "manifest_path": str(manifest_path.resolve()),
+        "license": IMAGE_PAIR_LICENSE,
+        "source_language": spec["source_language"],
+        "target_language": spec["target_language"],
+        "requested_limit": limit,
+        "available_samples": available_samples,
+        "returned_samples": len(samples),
+        "review_statuses": review_statuses,
+        "draft_samples": draft_samples,
+        "extension_fallbacks": extension_fallbacks,
+        "warnings": warnings,
+    }
+    return samples, metadata
