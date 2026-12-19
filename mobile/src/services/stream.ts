@@ -10,6 +10,8 @@ import {
 
 const STOP_DRAIN_TIMEOUT_MS = 5000;
 const HEARTBEAT_INTERVAL_MS = 1500;
+// Hold up to ~10s of 100ms frames captured while the socket is still opening.
+const MAX_PENDING_AUDIO_CHUNKS = 100;
 
 export interface StreamCloseInfo {
   code: number;
@@ -52,6 +54,8 @@ export class StreamClient {
   private options: StreamOptions;
   private stopTimer: ReturnType<typeof setTimeout> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  /** Microphone frames captured before the socket finished connecting. */
+  private pendingAudio: Array<ArrayBuffer | Uint8Array> = [];
   private intentionalClose = false;
   private intentionalReason = '';
 
@@ -83,6 +87,9 @@ export class StreamClient {
             clone_voice: this.options.cloneVoice ?? false,
           };
           this.ws?.send(JSON.stringify(handshake));
+          // Send audio captured while the handshake was in flight, after the
+          // start message so the server has the session config first.
+          this.flushPendingAudio();
           this.intentionalClose = false;
           this.startHeartbeat();
           settle(() => resolve());
@@ -166,6 +173,25 @@ export class StreamClient {
   sendAudioChunk(chunk: ArrayBuffer | Uint8Array): void {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(chunk);
+      return;
+    }
+    // The microphone starts before the socket is open so the record button does
+    // not wait for the handshake. Keep those first frames and flush them on open.
+    if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
+      this.pendingAudio.push(chunk);
+      if (this.pendingAudio.length > MAX_PENDING_AUDIO_CHUNKS) {
+        this.pendingAudio.shift();
+      }
+    }
+  }
+
+  private flushPendingAudio(): void {
+    const ws = this.ws;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    const queued = this.pendingAudio;
+    this.pendingAudio = [];
+    for (const chunk of queued) {
+      ws.send(chunk);
     }
   }
 
@@ -200,6 +226,7 @@ export class StreamClient {
 
   disconnect(reason = 'client-disconnect'): void {
     this.stopHeartbeat();
+    this.pendingAudio = [];
     if (this.stopTimer) {
       clearTimeout(this.stopTimer);
       this.stopTimer = null;

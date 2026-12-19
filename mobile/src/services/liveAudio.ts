@@ -221,10 +221,15 @@ export async function startLiveAudioCapture(
     }
 
     let receivedData = false;
+    let resolveFirstData: (() => void) | null = null;
+    const firstData = new Promise<void>((resolve) => {
+      resolveFirstData = resolve;
+    });
     const source = AUDIO_SOURCE_FALLBACKS[index];
     onDiagnostic?.(`Thử nguồn audio ${source}…`);
     onDataReceived = () => {
       receivedData = true;
+      resolveFirstData?.();
     };
     activeHandler = onChunk;
 
@@ -240,13 +245,17 @@ export async function startLiveAudioCapture(
       stream.start();
     } catch {
       onDataReceived = null;
+      resolveFirstData = null;
       activeHandler = null;
       onDiagnostic?.(`Nguồn ${source} lỗi khởi tạo.`);
       continue;
     }
 
-    await wait(FIRST_DATA_TIMEOUT_MS);
+    // Resolve as soon as the first PCM frame arrives instead of always waiting
+    // the full timeout, removing up to 1.5s of start-up delay.
+    await Promise.race([firstData, wait(FIRST_DATA_TIMEOUT_MS)]);
     onDataReceived = null;
+    resolveFirstData = null;
     if (generation !== captureGeneration) return;
 
     if (receivedData) {

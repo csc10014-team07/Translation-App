@@ -410,25 +410,29 @@ export function useVoiceSession(): UseVoiceSessionResult {
 
       streamClientRef.current = client;
 
-      setDiagnostic('Đang kết nối WS…');
+      setDiagnostic('Đang kết nối WS và mở micro…');
       try {
-        await client.connect();
+        // Open the socket and the microphone together. Microphone frames that
+        // arrive before the handshake completes are buffered by StreamClient and
+        // flushed on open, so pressing record no longer waits for the WebSocket
+        // round-trip.
+        await Promise.all([
+          client.connect(),
+          startLiveAudioCapture(
+            (chunk) => {
+              if (sessionIdRef.current === sessionId) {
+                client.sendAudioChunk(chunk);
+              }
+            },
+            (msg) => {
+              if (sessionIdRef.current === sessionId) setDiagnostic(msg);
+            },
+          ),
+        ]);
         if (sessionIdRef.current !== sessionId) {
           client.disconnect('session-stale');
           return;
         }
-        setDiagnostic('WS đã mở, đang mở micro…');
-        await startLiveAudioCapture(
-          (chunk) => {
-            if (sessionIdRef.current === sessionId) {
-              client.sendAudioChunk(chunk);
-            }
-          },
-          (msg) => {
-            if (sessionIdRef.current === sessionId) setDiagnostic(msg);
-          },
-        );
-        if (sessionIdRef.current !== sessionId) return;
         setDiagnostic('Micro đang gửi dữ liệu.');
         captureModeRef.current = 'live';
         // Bắt đầu đếm giờ SAU khi capture đã mở thành công
@@ -436,6 +440,7 @@ export function useVoiceSession(): UseVoiceSessionResult {
         // Cần truyền onDone vào timer — dùng ref để tránh closure cũ
       } catch (e) {
         if (sessionIdRef.current !== sessionId) return;
+        stopLiveAudioCapture();
         if (streamClientRef.current === client) streamClientRef.current = null;
         client.disconnect('start-failed');
         stopTimer();
